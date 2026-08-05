@@ -1,0 +1,31 @@
+# Runtime data — never commit the library or the music itself
+data/
+music/
+
+# Credentials. A YouTube cookies export is a live session credential.
+cookies.txt
+*.cookies
+cookies-*.txt
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+dist/
+*.egg-info/
+
+# Node / SvelteKit
+node_modules/
+web/build/
+web/.svelte-kit/
+
+# OS
+.DS_Store
