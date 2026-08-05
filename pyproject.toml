@@ -1,0 +1,79 @@
+[project]
+name = "ymdl"
+version = "0.1.0"
+description = "Local-only YouTube -> Opus music library builder"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "yt-dlp>=2025.1.15",
+    "ytmusicapi>=1.8.0",
+    "mutagen>=1.47.0",
+    "sqlmodel>=0.0.22",
+    "typer>=0.15.0",
+    "rich>=13.9.0",
+    "structlog>=24.4.0",
+]
+
+[project.scripts]
+ymdl = "ymdl.cli:app"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-cov>=6.0.0",
+    "ruff>=0.8.0",
+    "mypy>=1.13.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ymdl"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# The default run is the fast, no-infra layer. Anything touching the network is
+# opt-in, because a YouTube-side change breaking a test says nothing about this
+# code and must never be able to block a push.
+addopts = "-m 'not network' --strict-markers"
+markers = [
+    "network: hits YouTube for real; needs ffmpeg and YMDL_NETWORK_TESTS=1",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "PTH", "TID"]
+ignore = [
+    "B008",  # typer relies on function-call defaults
+    # En and em dashes are not typos here: separating artist from title is one of the
+    # things this project exists to get right, and the tests need the real characters.
+    "RUF001",
+    "RUF002",
+    "RUF003",
+]
+
+[tool.mypy]
+python_version = "3.13"
+files = ["src", "tests"]
+strict = true
+# yt-dlp and ytmusicapi ship no usable stubs; the adapters that touch them are
+# the seam boundary, and everything behind that boundary is strictly typed.
+[[tool.mypy.overrides]]
+module = ["yt_dlp.*", "ytmusicapi.*", "mutagen.*"]
+ignore_missing_imports = true
+
+# The tagging adapter's entire job is calling into mutagen, whose public API is largely
+# unannotated. Relaxing this one rule at the seam keeps strict checking everywhere else
+# instead of scattering per-line ignores through the module.
+[[tool.mypy.overrides]]
+module = ["ymdl.adapters.tags"]
+disallow_untyped_calls = false
+
+[tool.coverage.run]
+source = ["src/ymdl"]
