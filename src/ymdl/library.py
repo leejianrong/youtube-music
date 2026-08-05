@@ -1,0 +1,368 @@
+"""The library service: everything that decides *what* to do, none of the doing.
+
+All external contact happens through the Protocols in :mod:`ymdl.ports`, so this module
+runs identically against real YouTube and against in-memory fakes. That is where the
+bugs would be, so that is what the fast test layer covers.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+
+import structlog
+from sqlmodel import Session, col, select
+
+from ymdl.models import Status, Track
+from ymdl.naming import track_basename, unique_path
+from ymdl.ports import (
+    Clock,
+    Downloader,
+    DownloadError,
+    DownloadResult,
+    MusicSearch,
+    ProbeError,
+    Tagger,
+    TrackMeta,
+)
+from ymdl.retry import RetryPolicy
+from ymdl.urls import extract_video_id
+
+log = structlog.get_logger(__name__)
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+@dataclass(slots=True)
+class AddReport:
+    added: list[Track] = field(default_factory=list)
+    duplicates: list[str] = field(default_factory=list)
+    failed: list[tuple[str, str]] = field(default_factory=list)
+
+    @property
+    def summary(self) -> str:
+        parts = [f"{len(self.added)} added"]
+        if self.duplicates:
+            parts.append(f"{len(self.duplicates)} already in library")
+        if self.failed:
+            parts.append(f"{len(self.failed)} could not be resolved")
+        return ", ".join(parts)
+
+
+@dataclass(slots=True)
+class SyncReport:
+    downloaded: list[Track] = field(default_factory=list)
+    failed: list[Track] = field(default_factory=list)
+    skipped: int = 0
+
+    @property
+    def summary(self) -> str:
+        parts = [f"{len(self.downloaded)} downloaded"]
+        if self.failed:
+            parts.append(f"{len(self.failed)} failed")
+        if self.skipped:
+            parts.append(f"{self.skipped} already present")
+        return ", ".join(parts)
+
+
+ProgressHook = Callable[[Track, str], None]
+"""Called as ``(track, event)`` where event is one of start/done/failed/retry."""
+
+
+class Library:
+    def __init__(
+        self,
+        session: Session,
+        *,
+        downloader: Downloader,
+        music_dir: Path,
+        search: MusicSearch | None = None,
+        tagger: Tagger | None = None,
+        now: Clock = utcnow,
+        retry: RetryPolicy | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.session = session
+        self.downloader = downloader
+        self.search_backend = search
+        self.tagger = tagger
+        self.music_dir = music_dir
+        self.now = now
+        self.retry = retry or RetryPolicy()
+        # Injected so tests assert on the delays that *would* be waited rather than
+        # spending real seconds waiting them.
+        self.sleep = sleep
+
+    # ------------------------------------------------------------------ queries
+
+    def get(self, video_id: str) -> Track | None:
+        return self.session.get(Track, video_id)
+
+    def all_tracks(self) -> Sequence[Track]:
+        return self.session.exec(select(Track).order_by(col(Track.added_at))).all()
+
+    def by_status(self, status: Status) -> Sequence[Track]:
+        stmt = select(Track).where(Track.status == status).order_by(col(Track.added_at))
+        return self.session.exec(stmt).all()
+
+    def file_missing(self, track: Track) -> bool:
+        """True if a row claims to be downloaded but its file is not on disk."""
+        if track.filepath is None:
+            return True
+        return not (self.music_dir / track.filepath).exists()
+
+    def needs_download(self, track: Track) -> bool:
+        """Should ``sync`` attempt this row?
+
+        ``DOWNLOADING`` counts as needing work: the only way a row is left in that state
+        is a sync that died mid-flight, and treating it as in-progress forever would
+        strand the song silently.
+        """
+        if track.status in (Status.PENDING, Status.FAILED, Status.DOWNLOADING):
+            return True
+        if track.status == Status.DONE:
+            # Self-healing: delete a file and the next sync fetches it again.
+            return self.file_missing(track)
+        return False
+
+    def pending(self) -> list[Track]:
+        return [t for t in self.all_tracks() if self.needs_download(t)]
+
+    # ------------------------------------------------------------------ adding
+
+    def search(self, query: str, limit: int = 5) -> list[TrackMeta]:
+        if self.search_backend is None:
+            raise RuntimeError("no search backend configured")
+        return self.search_backend.search(query, limit=limit)
+
+    def add_meta(self, metas: Iterable[TrackMeta]) -> AddReport:
+        """Insert rows for already-resolved metadata."""
+        report = AddReport()
+        for meta in metas:
+            if self.get(meta.video_id) is not None:
+                report.duplicates.append(meta.video_id)
+                continue
+            track = Track(
+                video_id=meta.video_id,
+                title=meta.title,
+                artist=meta.artist,
+                album=meta.album,
+                duration_s=meta.duration_s,
+                status=Status.PENDING,
+                added_at=self.now(),
+            )
+            self.session.add(track)
+            report.added.append(track)
+
+        self.session.commit()
+        for track in report.added:
+            self.session.refresh(track)
+        return report
+
+    def add_urls(self, urls: Iterable[str]) -> AddReport:
+        """Resolve URLs (or bare video ids) to rows.
+
+        Anything already in the library is skipped before probing, so re-pasting a list
+        you already added costs no network calls at all.
+        """
+        report = AddReport()
+
+        # Ids already accounted for by an *earlier* URL in this batch. A song must not
+        # join this set before its own probe result is filtered against it, or the very
+        # URL that resolved it would be discarded as its own duplicate.
+        resolved: set[str] = set()
+
+        for raw in urls:
+            url = raw.strip()
+            if not url or url.startswith("#"):
+                continue
+
+            video_id = extract_video_id(url)
+            if video_id is not None:
+                if video_id in resolved:
+                    continue  # the same song, pasted twice in one batch
+                if self.get(video_id) is not None:
+                    resolved.add(video_id)
+                    report.duplicates.append(video_id)
+                    continue
+
+            try:
+                metas = self.downloader.probe(url)
+            except ProbeError as exc:
+                report.failed.append((url, str(exc)))
+                continue
+            except Exception as exc:  # an adapter raising something unmapped
+                log.warning("probe_failed", url=url, error=str(exc))
+                report.failed.append((url, f"{type(exc).__name__}: {exc}"))
+                continue
+
+            fresh = [m for m in metas if m.video_id not in resolved]
+            resolved.update(m.video_id for m in fresh)
+            sub = self.add_meta(fresh)
+            report.added.extend(sub.added)
+            report.duplicates.extend(sub.duplicates)
+
+        return report
+
+    def retag(
+        self,
+        video_id: str,
+        *,
+        title: str | None = None,
+        artist: str | None = None,
+        album: str | None = None,
+    ) -> Track:
+        """Correct a row's tags, and the file's too if it has been downloaded."""
+        track = self.get(video_id)
+        if track is None:
+            raise KeyError(video_id)
+
+        if title is not None:
+            track.title = title
+        if artist is not None:
+            track.artist = artist
+        if album is not None:
+            track.album = album
+
+        self.session.add(track)
+        self.session.commit()
+        self.session.refresh(track)
+
+        if self.tagger is not None and track.filepath and not self.file_missing(track):
+            self.tagger.write_tags(
+                self.music_dir / track.filepath,
+                title=track.title,
+                artist=track.artist,
+                album=track.album,
+            )
+        return track
+
+    def reset(self, video_id: str) -> Track:
+        """Mark a row for re-download, clearing its failure history."""
+        track = self.get(video_id)
+        if track is None:
+            raise KeyError(video_id)
+        track.status = Status.PENDING
+        track.attempts = 0
+        track.last_error = None
+        self.session.add(track)
+        self.session.commit()
+        self.session.refresh(track)
+        return track
+
+    # ------------------------------------------------------------------ syncing
+
+    def sync(
+        self,
+        *,
+        limit: int | None = None,
+        dry_run: bool = False,
+        on_progress: ProgressHook | None = None,
+    ) -> SyncReport:
+        """Download every row that needs it.
+
+        Sequential on purpose. Parallel downloads buy little on a home connection and
+        cost a great deal in bot-detection risk, and a single ordered pass makes the
+        progress output readable.
+        """
+        report = SyncReport()
+        queue = self.pending()
+        if limit is not None:
+            queue = queue[:limit]
+
+        self.music_dir.mkdir(parents=True, exist_ok=True)
+
+        for track in queue:
+            if dry_run:
+                report.skipped += 1
+                continue
+            self._download_one(track, report, on_progress)
+
+        return report
+
+    def _download_one(
+        self,
+        track: Track,
+        report: SyncReport,
+        on_progress: ProgressHook | None,
+    ) -> None:
+        if on_progress:
+            on_progress(track, "start")
+
+        track.status = Status.DOWNLOADING
+        self.session.add(track)
+        self.session.commit()
+
+        while True:
+            basename = track_basename(track.artist, track.title)
+            try:
+                result = self.downloader.download(track.video_id, self.music_dir, basename)
+            except DownloadError as exc:
+                self._record_failure(track, str(exc))
+            except Exception as exc:
+                self._record_failure(track, f"{type(exc).__name__}: {exc}")
+            else:
+                self._record_success(track, result)
+                report.downloaded.append(track)
+                if on_progress:
+                    on_progress(track, "done")
+                return
+
+            if not self.retry.should_retry(track.attempts):
+                report.failed.append(track)
+                if on_progress:
+                    on_progress(track, "failed")
+                return
+
+            delay = self.retry.delay_for(track.attempts)
+            log.info(
+                "retrying",
+                video_id=track.video_id,
+                attempt=track.attempts + 1,
+                delay_s=delay,
+            )
+            if on_progress:
+                on_progress(track, "retry")
+            self.sleep(delay)
+
+    def _record_success(self, track: Track, result: DownloadResult) -> None:
+        try:
+            relative = result.filepath.relative_to(self.music_dir)
+        except ValueError:
+            # An adapter that wrote outside the music directory: keep the absolute path
+            # rather than losing track of the file.
+            relative = result.filepath
+
+        track.status = Status.DONE
+        track.filepath = str(relative)
+        track.filesize = result.filesize
+        track.codec = result.codec
+        track.bitrate_kbps = result.bitrate_kbps
+        track.downloaded_at = self.now()
+        track.last_error = None
+        self.session.add(track)
+        self.session.commit()
+
+        if self.tagger is not None:
+            self.tagger.write_tags(
+                result.filepath,
+                title=track.title,
+                artist=track.artist,
+                album=track.album,
+            )
+
+    def _record_failure(self, track: Track, error: str) -> None:
+        track.attempts += 1
+        track.last_error = error
+        track.status = Status.FAILED
+        self.session.add(track)
+        self.session.commit()
+        log.warning("download_failed", video_id=track.video_id, error=error)
+
+
+__all__ = ["AddReport", "Library", "SyncReport", "unique_path", "utcnow"]

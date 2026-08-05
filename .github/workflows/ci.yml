@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A new push to the same branch makes the previous run irrelevant.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Frozen resolution: CI installs exactly what the lockfile says, so a green run here
+  # means the same tree a developer has.
+  UV_FROZEN: "1"
+
+jobs:
+  # One job per concern, running in parallel. Each is individually fast enough to be
+  # worth waiting for, which is the point.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check --output-format=github .
+      - run: uv run ruff format --check .
+
+  types:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run mypy
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      # The default marker expression deselects everything that touches YouTube, so this
+      # job needs no network and cannot go red because of a change on YouTube's side.
+      - run: uv run pytest -q --cov --cov-report=term-missing
+
+  # Proves the lockfile actually resolves from scratch, which a cached install can hide.
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: uv build
+      - run: uv run --no-project --with dist/*.whl python -c "import ymdl; print(ymdl.__version__)"
