@@ -5,13 +5,16 @@ Android phone by hand. Python 3.13, uv, SQLite. No server, no deploy target, no 
 
 ## Build status — trust the code over this file
 
-Slice 1 (core + CLI) is **done and verified**: 130 fast tests plus 7 network tests all
-green (`make test-all` → 137 passed), mypy strict clean, ruff clean. `make doctor` passes
-on this machine. The no-transcode guarantee has been checked against real YouTube, not just
-asserted.
+Slices 1 (core + CLI) and 2 (HTTP API) are **done and verified**: 175 fast tests plus 7
+network tests, mypy strict clean, ruff clean. `make doctor` passes on this machine. The
+no-transcode guarantee has been checked against real YouTube, not just asserted, and the
+API has been exercised against a running server including real YouTube Music search.
 
-Not built yet: the FastAPI layer (`api.py`) and the SvelteKit table. **`make up` does not
-exist yet** — the CLI is the whole interface for now.
+Not built yet: the SvelteKit table. **`make up` does not exist yet** — use `make serve`
+for the API (docs at `/docs`) and the CLI for everything else.
+
+There is no sync-trigger endpoint. Downloading is `make sync`, deliberately: a long
+download needs progress streaming to be usable from a browser, and that is its own slice.
 
 If this section disagrees with the code, the code is right — fix this section.
 
@@ -26,6 +29,8 @@ If this section disagrees with the code, the code is right — fix this section.
 | `make doctor` | Environment check (ffmpeg, libopus, yt-dlp age, disk, permissions) |
 | `make add ARGS="<url>"` | Add songs |
 | `make sync` | Download everything pending |
+| `make serve` | Run the API on 127.0.0.1:8080, OpenAPI docs at `/docs` |
+| `make api-dev` | Same with auto-reload and the Vite origin allowed |
 | `make hooks` | Install the pre-push gate (do this once per clone) |
 
 ## Standing rules
@@ -51,6 +56,16 @@ the seam, not the test.
 
 **Every bug becomes a test first.** Reproduce it as a failing unit test, then fix it.
 
+**The API decides nothing.** `api.py` translates a request into one `Library` call and
+translates the result back. Any logic added there instead of in `library.py` is logic the
+CLI silently does not get. `get_library` is the dependency seam; tests override it and
+must never reach into `app.state`.
+
+**Tests never touch the real library.** An autouse fixture in `tests/conftest.py` points
+`YMDL_ROOT` at a temp directory for every test. Do not remove it — a `TestClient` used as
+a context manager runs the app lifespan, which opened `data/library.db` in the working
+tree before that guard existed.
+
 **Branch per slice, PR only.** `main` is protected: no direct pushes, linear history
 required. Work on a branch, push, open a PR, merge when CI is green.
 
@@ -68,6 +83,8 @@ src/ymdl/
   doctor.py       environment checks
   config.py       the composition root: Settings + open_library()
   cli.py          Typer commands
+  api.py          FastAPI: a translation layer over Library, no logic of its own
+  schemas.py      Pydantic wire shapes, deliberately not the Track table
   adapters/       the ONLY place that imports yt_dlp / ytmusicapi / mutagen
 tests/
   unit/           no network, no ffmpeg, no sleeping

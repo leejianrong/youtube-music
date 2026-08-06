@@ -12,6 +12,8 @@ dependencies = [
     "typer>=0.15.0",
     "rich>=13.9.0",
     "structlog>=24.4.0",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.34.0",
 ]
 
 [project.scripts]
@@ -23,6 +25,7 @@ dev = [
     "pytest-cov>=6.0.0",
     "ruff>=0.8.0",
     "mypy>=1.13.0",
+    "httpx2>=0.29.0",  # transport for starlette TestClient (httpx is deprecated there)
 ]
 
 [build-system]

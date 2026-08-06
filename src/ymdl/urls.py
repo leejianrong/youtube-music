@@ -8,6 +8,7 @@ a network round trip.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from urllib.parse import parse_qs, urlparse
 
 VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
@@ -57,6 +58,24 @@ def extract_video_id(text: str) -> str | None:
             return candidate if VIDEO_ID.match(candidate) else None
 
     return None
+
+
+def clean_url_lines(lines: Iterable[str]) -> list[str]:
+    """Reduce pasted text or a file's lines to the URLs it actually contains.
+
+    Blank lines vanish and ``#`` starts a comment, so a saved list can be annotated.
+
+    Shared by the CLI, the API's request model and ``Library.add_urls`` deliberately: the
+    API has to know whether a payload contains any URLs *before* calling the library, and
+    if it answered that with its own copy of the rule the two would drift. A paste of
+    nothing but comments would then report "added 0 songs" instead of "no URLs supplied".
+    """
+    cleaned = []
+    for raw in lines:
+        line = raw.strip()
+        if line and not line.startswith("#"):
+            cleaned.append(line)
+    return cleaned
 
 
 def is_playlist(text: str) -> bool:

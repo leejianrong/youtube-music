@@ -7,8 +7,8 @@ the laptop except the requests to YouTube itself.
 Two halves:
 
 - **`ymdl` CLI** — the downloader. You run it when you want files on disk.
-- **web UI** (arriving in a later slice) — a sortable, filterable table of the songs you
-  want, so adding and tagging them is not a shell exercise.
+- **web API and table** — a sortable, filterable table of the songs you want, so adding
+  and tagging them is not a shell exercise. The API is built; the table is next.
 
 Both read the same SQLite library at `data/library.db`.
 
@@ -19,9 +19,14 @@ make            # list every target
 make doctor     # verify ffmpeg, libopus, yt-dlp, disk, permissions
 make add ARGS="https://music.youtube.com/watch?v=..."
 make sync       # download everything not yet downloaded
+
+make serve      # web API on http://127.0.0.1:8080, browsable docs at /docs
 ```
 
 Downloads land in `music/` as `Artist - Title.opus`.
+
+The server binds loopback and has no authentication of any kind, because it is a tool for
+the machine it runs on. `--host` can change that and warns you when it does.
 
 ## Audio quality
 
