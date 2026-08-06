@@ -8,6 +8,12 @@ PY := uv run
 
 ## -- everyday ---------------------------------------------------------------
 
+serve: .venv                ## Run the web API on http://127.0.0.1:8080 (docs at /docs)
+	$(PY) ymdl serve $(ARGS)
+
+api-dev: .venv              ## Same, with auto-reload and the Vite origin allowed
+	$(PY) ymdl serve --dev --reload
+
 sync: .venv                 ## Download every song not yet on disk (ARGS="--limit 5")
 	$(PY) ymdl sync $(ARGS)
 
@@ -82,7 +88,8 @@ help:
 	@grep -hE '^[a-z][a-z-]*:.*##' $(MAKEFILE_LIST) \
 		| awk -F':.*##' '{printf "  \033[36m%-14s\033[0m%s\n", $$1, $$2}'
 	@echo
-	@echo "  the web UI and its 'make up' target arrive in slice 3"
+	@echo "  the Svelte table and its 'make up' target arrive in slice 3;"
+	@echo "  'make serve' runs the API alone in the meantime"
 
-.PHONY: sync add find list doctor check lint types test test-all cov fmt hooks \
-        upgrade-ytdlp clean help
+.PHONY: serve api-dev sync add find list doctor check lint types test test-all cov fmt \
+        hooks upgrade-ytdlp clean help

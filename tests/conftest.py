@@ -50,6 +50,25 @@ class RecordingSleep:
         self.delays.append(seconds)
 
 
+@pytest.fixture(autouse=True)
+def isolate_from_the_real_library(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Point every ``Settings.from_env()`` at throwaway paths, for every test.
+
+    Structural rather than incidental. Any code path that falls back to the configured
+    location — a forgotten dependency override, an app lifespan, a CLI helper — would
+    otherwise read and write the developer's actual music library. That happened once:
+    an API fixture ran the app's lifespan and created ``data/library.db`` in the working
+    tree. Autouse means it cannot happen again regardless of which test is at fault.
+    """
+    root = tmp_path_factory.mktemp("ymdl-root")
+    monkeypatch.setenv("YMDL_ROOT", str(root))
+    monkeypatch.setenv("YMDL_MUSIC_DIR", str(root / "music"))
+    monkeypatch.setenv("YMDL_DB", str(root / "data" / "library.db"))
+    monkeypatch.delenv("YMDL_COOKIES_FROM_BROWSER", raising=False)
+
+
 @pytest.fixture
 def session() -> Iterator[Session]:
     engine = create_memory_engine()

@@ -37,14 +37,14 @@ class Check:
 
 def run_checks(*, music_dir: Path, db_path: Path) -> list[Check]:
     return [
-        _check_binary("ffmpeg", "sudo apt install ffmpeg"),
-        _check_binary("ffprobe", "sudo apt install ffmpeg"),
-        _check_opus_support(),
-        _check_yt_dlp(),
-        _check_mutagen(),
-        _check_writable("music directory", music_dir),
-        _check_writable("library directory", db_path.parent),
-        _check_free_space(music_dir),
+        check_binary("ffmpeg", "sudo apt install ffmpeg"),
+        check_binary("ffprobe", "sudo apt install ffmpeg"),
+        check_opus_support(),
+        check_yt_dlp(),
+        check_mutagen(),
+        check_writable("music directory", music_dir),
+        check_writable("library directory", db_path.parent),
+        check_free_space(music_dir),
     ]
 
 
@@ -56,7 +56,7 @@ def worst_level(checks: list[Check]) -> Level:
     return Level.OK
 
 
-def _check_binary(name: str, fix: str) -> Check:
+def check_binary(name: str, fix: str) -> Check:
     path = shutil.which(name)
     if path is None:
         return Check(name, Level.FAIL, "not found on PATH", fix)
@@ -74,7 +74,7 @@ def _check_binary(name: str, fix: str) -> Check:
     return Check(name, Level.OK, version)
 
 
-def _check_opus_support() -> Check:
+def check_opus_support() -> Check:
     """Verify ffmpeg can encode Opus.
 
     Not needed for the normal remux path, which copies the stream without touching an
@@ -108,7 +108,7 @@ def _check_opus_support() -> Check:
     )
 
 
-def _check_yt_dlp() -> Check:
+def check_yt_dlp() -> Check:
     try:
         from yt_dlp.version import __version__ as ytdlp_version
     except ImportError:
@@ -139,7 +139,7 @@ def _check_yt_dlp() -> Check:
     return Check("yt-dlp", Level.OK, detail)
 
 
-def _check_mutagen() -> Check:
+def check_mutagen() -> Check:
     try:
         from mutagen import version_string
     except ImportError:
@@ -152,7 +152,7 @@ def _check_mutagen() -> Check:
     return Check("mutagen", Level.OK, version_string)
 
 
-def _check_writable(label: str, directory: Path) -> Check:
+def check_writable(label: str, directory: Path) -> Check:
     try:
         directory.mkdir(parents=True, exist_ok=True)
         probe = directory / ".ymdl-write-probe"
@@ -163,7 +163,7 @@ def _check_writable(label: str, directory: Path) -> Check:
     return Check(label, Level.OK, str(directory))
 
 
-def _check_free_space(directory: Path) -> Check:
+def check_free_space(directory: Path) -> Check:
     target = directory if directory.exists() else directory.parent
     try:
         usage = shutil.disk_usage(target)

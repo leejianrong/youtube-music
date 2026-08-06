@@ -29,7 +29,7 @@ from ymdl.ports import (
     TrackMeta,
 )
 from ymdl.retry import RetryPolicy
-from ymdl.urls import extract_video_id
+from ymdl.urls import clean_url_lines, extract_video_id
 
 log = structlog.get_logger(__name__)
 
@@ -52,6 +52,15 @@ class AddReport:
         if self.failed:
             parts.append(f"{len(self.failed)} could not be resolved")
         return ", ".join(parts)
+
+
+@dataclass(frozen=True, slots=True)
+class LibraryStats:
+    total: int
+    done: int
+    pending: int
+    failed: int
+    bytes_on_disk: int
 
 
 @dataclass(slots=True)
@@ -177,11 +186,7 @@ class Library:
         # URL that resolved it would be discarded as its own duplicate.
         resolved: set[str] = set()
 
-        for raw in urls:
-            url = raw.strip()
-            if not url or url.startswith("#"):
-                continue
-
+        for url in clean_url_lines(urls):
             video_id = extract_video_id(url)
             if video_id is not None:
                 if video_id in resolved:
@@ -254,6 +259,41 @@ class Library:
         self.session.commit()
         self.session.refresh(track)
         return track
+
+    def delete(self, video_id: str, *, delete_file: bool = False) -> None:
+        """Remove a row from the library.
+
+        ``delete_file`` defaults to False, and that default is the safe one: removing a
+        row is a bookkeeping change you might undo by re-adding the URL, whereas removing
+        the audio is not recoverable without downloading it again. A caller that wants
+        the file gone has to say so.
+        """
+        track = self.get(video_id)
+        if track is None:
+            raise KeyError(video_id)
+
+        if delete_file and track.filepath:
+            path = self.music_dir / track.filepath
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as exc:
+                # The row still goes; a file we cannot remove is worth reporting but not
+                # worth blocking on.
+                log.warning("file_delete_failed", video_id=video_id, path=str(path), error=str(exc))
+
+        self.session.delete(track)
+        self.session.commit()
+
+    def stats(self) -> LibraryStats:
+        """Counts and total size across the library."""
+        tracks = list(self.all_tracks())
+        return LibraryStats(
+            total=len(tracks),
+            done=sum(1 for t in tracks if t.status == Status.DONE),
+            failed=sum(1 for t in tracks if t.status == Status.FAILED),
+            pending=len(self.pending()),
+            bytes_on_disk=sum(t.filesize or 0 for t in tracks if t.status == Status.DONE),
+        )
 
     # ------------------------------------------------------------------ syncing
 
@@ -365,4 +405,4 @@ class Library:
         log.warning("download_failed", video_id=track.video_id, error=error)
 
 
-__all__ = ["AddReport", "Library", "SyncReport", "unique_path", "utcnow"]
+__all__ = ["AddReport", "Library", "LibraryStats", "SyncReport", "unique_path", "utcnow"]

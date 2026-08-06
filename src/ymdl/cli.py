@@ -303,6 +303,38 @@ def reset(
         console.print(f"[cyan]queued[/cyan] {track.artist} — {track.title}")
 
 
+@app.command("serve")
+def serve_command(
+    port: Annotated[int, typer.Option("--port", "-p", help="Port to listen on.")] = 8080,
+    host: Annotated[
+        str,
+        typer.Option("--host", help="Interface to bind. Loopback by default, on purpose."),
+    ] = "127.0.0.1",
+    dev: Annotated[
+        bool, typer.Option("--dev", help="Allow the Vite dev server's origin (frontend work).")
+    ] = False,
+    reload: Annotated[bool, typer.Option("--reload", help="Restart on code changes.")] = False,
+) -> None:
+    """Run the web API.
+
+    Binds to loopback. There is no authentication of any kind — this is a local tool — so
+    exposing it on the network would let anyone there read and delete your library.
+    `--host 0.0.0.0` exists but is deliberately not the default.
+    """
+    from ymdl.api import serve
+
+    settings = Settings.from_env()
+    console.print(f"[green]ymdl[/green] on http://{host}:{port}  [dim](docs at /docs)[/dim]")
+    console.print(f"[dim]library {settings.db_path} · music {settings.music_dir}[/dim]\n")
+    if host not in {"127.0.0.1", "localhost", "::1"}:
+        console.print(
+            f"[yellow]warning:[/yellow] bound to {host}, which has no authentication in "
+            "front of it\n"
+        )
+
+    serve(host=host, port=port, dev=dev, reload=reload)
+
+
 @app.command()
 def doctor() -> None:
     """Check that this machine can actually download and tag audio."""

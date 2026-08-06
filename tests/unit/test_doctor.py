@@ -1,15 +1,16 @@
 """Environment checks.
 
-Only the pure logic is covered here — level aggregation and writability, which need no
-external binaries. Whether ffmpeg is genuinely present is what ``make doctor`` answers on
-a real machine; asserting it in the fast layer would make the gate depend on the host.
+Only the checks that need no external binary are covered here. ``run_checks`` shells out
+to ffmpeg, which makes it exactly the kind of thing the fast layer must not touch — so
+these target the individual check functions instead. Whether ffmpeg is genuinely present
+on a given machine is what ``make doctor`` answers, and it is not a property of this code.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from ymdl.doctor import Check, Level, run_checks, worst_level
+from ymdl.doctor import Check, Level, check_free_space, check_writable, worst_level
 
 
 def test_worst_level_prefers_failures() -> None:
@@ -36,25 +37,25 @@ def test_worst_level_of_nothing_is_ok() -> None:
 def test_a_missing_directory_is_created_rather_than_reported_broken(tmp_path: Path) -> None:
     """First run has no music/ or data/ yet; that is normal, not a failure."""
     music = tmp_path / "music"
-    db = tmp_path / "data" / "library.db"
 
-    checks = {c.name: c for c in run_checks(music_dir=music, db_path=db)}
+    check = check_writable("music directory", music)
 
-    assert checks["music directory"].level is Level.OK
-    assert checks["library directory"].level is Level.OK
+    assert check.level is Level.OK
     assert music.exists()
-    assert db.parent.exists()
+
+
+def test_a_nested_missing_path_is_created(tmp_path: Path) -> None:
+    check = check_writable("library directory", tmp_path / "a" / "b" / "c")
+    assert check.level is Level.OK
 
 
 def test_an_unwritable_directory_fails(tmp_path: Path) -> None:
     locked = tmp_path / "locked"
     locked.mkdir(mode=0o500)
     try:
-        checks = {
-            c.name: c for c in run_checks(music_dir=locked / "music", db_path=tmp_path / "x.db")
-        }
-        assert checks["music directory"].level is Level.FAIL
-        assert checks["music directory"].fix is not None
+        check = check_writable("music directory", locked / "music")
+        assert check.level is Level.FAIL
+        assert check.fix is not None
     finally:
         # Restore permissions so pytest's tmp_path cleanup can remove it.
         locked.chmod(0o700)
@@ -62,5 +63,17 @@ def test_an_unwritable_directory_fails(tmp_path: Path) -> None:
 
 def test_the_write_probe_leaves_nothing_behind(tmp_path: Path) -> None:
     music = tmp_path / "music"
-    run_checks(music_dir=music, db_path=tmp_path / "data" / "library.db")
+    check_writable("music directory", music)
     assert list(music.iterdir()) == []
+
+
+def test_free_space_reports_a_real_measurement(tmp_path: Path) -> None:
+    check = check_free_space(tmp_path)
+    assert check.level in (Level.OK, Level.WARN)
+    assert "GB free" in check.detail
+
+
+def test_free_space_measures_the_parent_when_the_directory_is_absent(tmp_path: Path) -> None:
+    """Called before the music directory exists on a first run."""
+    check = check_free_space(tmp_path / "not-created-yet")
+    assert "GB free" in check.detail

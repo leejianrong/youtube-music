@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from ymdl.urls import extract_video_id, is_playlist
+from ymdl.urls import clean_url_lines, extract_video_id, is_playlist
 
 VIDEO_ID = "dQw4w9WgXcQ"
 
@@ -87,3 +87,24 @@ def test_a_song_inside_a_queue_is_not_a_playlist() -> None:
 
 def test_bare_id_is_not_a_playlist() -> None:
     assert is_playlist(VIDEO_ID) is False
+
+
+def test_line_cleaning_drops_blanks_and_comments() -> None:
+    lines = ["# my list", "", "   ", f"  https://youtu.be/{VIDEO_ID}  ", "#trailing note"]
+    assert clean_url_lines(lines) == [f"https://youtu.be/{VIDEO_ID}"]
+
+
+def test_a_paste_of_only_comments_yields_nothing() -> None:
+    """The API distinguishes "no URLs supplied" from "added 0 songs" using this.
+
+    Both the request model and Library.add_urls call it, so the two can never disagree
+    about whether a payload contained anything.
+    """
+    assert clean_url_lines(["# just a note", "", "#another"]) == []
+
+
+def test_a_url_containing_a_hash_is_not_treated_as_a_comment() -> None:
+    # Only a leading # comments a line out; a fragment inside a URL must survive.
+    assert clean_url_lines([f"https://youtu.be/{VIDEO_ID}#t=30"]) == [
+        f"https://youtu.be/{VIDEO_ID}#t=30"
+    ]

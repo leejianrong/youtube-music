@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from tests.conftest import FakeClock, RecordingSleep, meta
 from tests.fakes import FakeDownloader, FakeTagger
 from ymdl.library import Library
@@ -382,6 +384,89 @@ def test_reset_requeues_a_failed_row(library: Library, downloader: FakeDownloade
     assert track.status == Status.PENDING
     assert track.attempts == 0
     assert track.last_error is None
+
+
+# -------------------------------------------------------------- delete and stats
+
+
+def test_delete_removes_the_row_but_keeps_the_file_by_default(
+    library: Library, music_dir: Path
+) -> None:
+    """The safe default. Re-adding a URL is cheap; re-downloading audio is not, and a
+    row removed by accident should not take the file with it."""
+    library.add_meta([meta(ID_A, artist="Artist", title="Song")])
+    library.sync()
+    path = music_dir / "Artist - Song.opus"
+    assert path.exists()
+
+    library.delete(ID_A)
+
+    assert library.get(ID_A) is None
+    assert path.exists()
+
+
+def test_delete_removes_the_file_when_asked(library: Library, music_dir: Path) -> None:
+    library.add_meta([meta(ID_A, artist="Artist", title="Song")])
+    library.sync()
+    path = music_dir / "Artist - Song.opus"
+
+    library.delete(ID_A, delete_file=True)
+
+    assert library.get(ID_A) is None
+    assert not path.exists()
+
+
+def test_delete_survives_a_file_that_is_already_gone(library: Library, music_dir: Path) -> None:
+    """Deleting a row whose file was removed by hand must still delete the row."""
+    library.add_meta([meta(ID_A, artist="Artist", title="Song")])
+    library.sync()
+    (music_dir / "Artist - Song.opus").unlink()
+
+    library.delete(ID_A, delete_file=True)
+
+    assert library.get(ID_A) is None
+
+
+def test_delete_of_an_unknown_id_raises(library: Library) -> None:
+    with pytest.raises(KeyError):
+        library.delete("zzzzzzzzzzz")
+
+
+def test_a_deleted_song_can_be_added_again(library: Library, downloader: FakeDownloader) -> None:
+    url = f"https://www.youtube.com/watch?v={ID_A}"
+    downloader.probe_results[url] = [meta(ID_A)]
+    library.add_urls([url])
+    library.delete(ID_A)
+
+    report = library.add_urls([url])
+
+    assert len(report.added) == 1
+
+
+def test_stats_counts_each_state(library: Library, downloader: FakeDownloader) -> None:
+    downloader.fail_video_ids[ID_B] = -1
+    library.add_meta([meta(ID_A), meta(ID_B), meta("ccccccccccc")])
+    library.sync(limit=2)
+
+    stats = library.stats()
+
+    assert stats.total == 3
+    assert stats.done == 1
+    assert stats.failed == 1
+    # The failed row and the never-attempted one both still need downloading.
+    assert stats.pending == 2
+    assert stats.bytes_on_disk > 0
+
+
+def test_stats_of_an_empty_library_is_all_zeroes(library: Library) -> None:
+    stats = library.stats()
+    assert (stats.total, stats.done, stats.pending, stats.failed, stats.bytes_on_disk) == (
+        0,
+        0,
+        0,
+        0,
+        0,
+    )
 
 
 def test_a_library_with_no_tagger_still_downloads(
