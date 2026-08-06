@@ -1,0 +1,104 @@
+/*
+ * Design tokens.
+ *
+ * No web fonts anywhere: this is a tool that runs on your own machine, and it should not
+ * need the network to draw itself. The personality comes from treatment instead — every
+ * quantitative column is monospace with tabular figures while text columns are sans, so
+ * the table reads like an instrument panel rather than a spreadsheet.
+ *
+ * The palette is cool blue-cast grey with two signal colours: amber for work still
+ * waiting, and a teal phosphor for work finished. Both hold up in light and dark.
+ */
+
+:root {
+	--sans:
+		system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+	--mono:
+		ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+
+	--shell: #e8ebf0;
+	--panel: #ffffff;
+	--panel-2: #f4f6f9;
+	--line: #d2d8e1;
+	--line-strong: #b8c1ce;
+	--ink: #171b21;
+	--ink-2: #4a5361;
+	--dim: #78828f;
+
+	--amber: #b46b12;
+	--amber-bg: #fbf0de;
+	--phosphor: #0c7f76;
+	--phosphor-bg: #ddf1ee;
+	--alarm: #b3372e;
+	--alarm-bg: #fbe4e2;
+	--accent: #2f5fd0;
+
+	--radius: 6px;
+	--row: 34px;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--shell: #12151a;
+		--panel: #1a1f26;
+		--panel-2: #20262f;
+		--line: #2c333d;
+		--line-strong: #3d4653;
+		--ink: #e6eaf0;
+		--ink-2: #b3bcc8;
+		--dim: #7f8996;
+
+		--amber: #e6a34a;
+		--amber-bg: #35291a;
+		--phosphor: #3fc7b6;
+		--phosphor-bg: #14322f;
+		--alarm: #f0655a;
+		--alarm-bg: #3a1f1d;
+		--accent: #6d97f0;
+	}
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	margin: 0;
+	padding: 0;
+	height: 100%;
+}
+
+body {
+	background: var(--shell);
+	color: var(--ink);
+	font-family: var(--sans);
+	font-size: 14px;
+	line-height: 1.45;
+	-webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+	font: inherit;
+	color: inherit;
+}
+
+/* A visible, consistent focus ring everywhere — this table is meant to be keyboard-driven. */
+:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+	border-radius: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+	}
+}

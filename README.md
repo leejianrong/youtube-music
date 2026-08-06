@@ -7,26 +7,53 @@ the laptop except the requests to YouTube itself.
 Two halves:
 
 - **`ymdl` CLI** — the downloader. You run it when you want files on disk.
-- **web API and table** — a sortable, filterable table of the songs you want, so adding
-  and tagging them is not a shell exercise. The API is built; the table is next.
+- **web table** — a sortable, filterable list of the songs you want, so choosing and
+  tagging them is not a shell exercise.
 
 Both read the same SQLite library at `data/library.db`.
 
 ## Quickstart
 
 ```sh
-make            # list every target
-make doctor     # verify ffmpeg, libopus, yt-dlp, disk, permissions
-make add ARGS="https://music.youtube.com/watch?v=..."
-make sync       # download everything not yet downloaded
-
-make serve      # web API on http://127.0.0.1:8080, browsable docs at /docs
+make up         # installs, builds, and serves the table at http://127.0.0.1:8080
+make sync       # downloads everything the table says is missing
 ```
 
-Downloads land in `music/` as `Artist - Title.opus`.
+`make up` is the only command you need to add songs. `make sync` is separate on purpose:
+downloading is slow and belongs in a terminal where you can watch it, not behind a
+browser tab you might close.
+
+Downloads land in `music/` as `Artist - Title.opus`, ready to copy to a phone.
+
+Three ways to add songs, all in the table:
+
+- **Search** YouTube Music by artist and title. These arrive correctly tagged, because
+  the search returns artist, title and album as separate fields.
+- **Paste links**, one per line. Playlist links expand into every song.
+- **Import a file** of links you already keep somewhere.
+
+The rest works from the CLI too, if you prefer it:
+
+```sh
+make            # list every target
+make doctor     # verify ffmpeg, libopus, yt-dlp, disk, permissions
+make find ARGS="artist song name"
+make add ARGS="https://music.youtube.com/watch?v=..."
+make list
+```
 
 The server binds loopback and has no authentication of any kind, because it is a tool for
 the machine it runs on. `--host` can change that and warns you when it does.
+
+## Reading the table
+
+The **quality** column is the point of the whole project. Each downloaded song gets a bar
+with a tick at 128 kbps, roughly where YouTube's best Opus stream lands. A bar that falls
+well short of the tick turns red, because a small Opus file is the signature of audio that
+was re-encoded rather than copied — which sounds worse and is otherwise invisible.
+
+A row can also say **file gone**: the library thinks it downloaded that song but the file
+is not on disk. The next `make sync` fetches it again.
 
 ## Audio quality
 

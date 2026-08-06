@@ -54,6 +54,26 @@ jobs:
       # job needs no network and cannot go red because of a change on YouTube's side.
       - run: uv run pytest -q --cov --cov-report=term-missing
 
+  # The frontend's own gate: types and the pure sort/filter/format logic. No browser
+  # involved, so it runs in seconds alongside the Python jobs rather than after them.
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run test
+      # Proves the table actually builds; a type-clean project can still fail to bundle.
+      - run: npm run build
+
   # Proves the lockfile actually resolves from scratch, which a cached install can hide.
   build:
     runs-on: ubuntu-latest
