@@ -55,6 +55,17 @@ was re-encoded rather than copied — which sounds worse and is otherwise invisi
 A row can also say **file gone**: the library thinks it downloaded that song but the file
 is not on disk. The server fetches it again, as does `make sync`.
 
+## Running it all the time
+
+```sh
+make deploy                 # run origin/main as a user service, library in ~/.local/share/ymdl
+tailscale serve --bg 8080   # once: publish the page to your own devices
+make live-doctor            # check it
+```
+
+The service starts at boot if lingering is on (`loginctl enable-linger`). yt-dlp updates daily
+and is rolled back if a real download no longer works with it.
+
 ## Audio quality
 
 YouTube has no lossless audio. The best stream available is Opus at roughly 130–160 kbps

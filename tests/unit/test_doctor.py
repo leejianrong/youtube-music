@@ -10,7 +10,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ymdl.doctor import Check, Level, check_free_space, check_writable, worst_level
+from ymdl.doctor import (
+    Check,
+    Level,
+    check_free_space,
+    check_service,
+    check_tailnet,
+    check_update,
+    check_writable,
+    worst_level,
+)
 
 
 def test_worst_level_prefers_failures() -> None:
@@ -77,3 +86,30 @@ def test_free_space_measures_the_parent_when_the_directory_is_absent(tmp_path: P
     """Called before the music directory exists on a first run."""
     check = check_free_space(tmp_path / "not-created-yet")
     assert "GB free" in check.detail
+
+
+# ------------------------------------------------------------------ the service
+
+
+def test_a_running_service_is_ok_and_a_stopped_one_names_the_fix() -> None:
+    assert check_service("active").level is Level.OK
+    stopped = check_service("failed")
+    assert stopped.level is Level.FAIL
+    assert stopped.fix is not None
+
+
+def test_the_tailnet_check_needs_the_page_to_be_published() -> None:
+    assert check_tailnet("https://box.ts.net\n|-- / proxy http://127.0.0.1:8080").level is Level.OK
+    missing = check_tailnet("No serve config")
+    assert missing.level is Level.FAIL
+    assert missing.fix == "tailscale serve --bg 8080"
+
+
+def test_a_failed_update_is_reported(tmp_path: Path) -> None:
+    status = tmp_path / "status"
+    assert check_update(status).level is Level.OK  # not run yet
+    status.write_text("failed: yt-dlp 9 did not pass\n")
+    failed = check_update(status)
+    assert failed.level is Level.WARN
+    assert "did not pass" in failed.detail
+    assert failed.fix is not None

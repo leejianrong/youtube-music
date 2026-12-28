@@ -19,6 +19,8 @@ from pathlib import Path
 
 MIN_FREE_BYTES = 1_000_000_000  # 1 GB — roughly 300 songs at Opus bitrates.
 CMD_TIMEOUT = 20
+# Present once `make deploy` has run; a development checkout has nothing to check.
+SERVICE_UNIT = Path.home() / ".config/systemd/user/ymdl.service"
 
 
 class Level(StrEnum):
@@ -36,7 +38,7 @@ class Check:
 
 
 def run_checks(*, music_dir: Path, db_path: Path) -> list[Check]:
-    return [
+    checks = [
         check_binary("ffmpeg", "sudo apt install ffmpeg"),
         check_binary("ffprobe", "sudo apt install ffmpeg"),
         check_opus_support(),
@@ -46,6 +48,49 @@ def run_checks(*, music_dir: Path, db_path: Path) -> list[Check]:
         check_writable("library directory", db_path.parent),
         check_free_space(music_dir),
     ]
+    if SERVICE_UNIT.exists():
+        checks += [
+            check_service(_output("systemctl", "--user", "is-active", "ymdl")),
+            check_tailnet(_output("tailscale", "serve", "status")),
+            check_update(db_path.parent / "ytdlp-update.status"),
+        ]
+    return checks
+
+
+def check_service(state: str) -> Check:
+    if state.strip() == "active":
+        return Check("service", Level.OK, "running")
+    return Check(
+        "service",
+        Level.FAIL,
+        state.strip() or "unknown",
+        "systemctl --user restart ymdl; journalctl --user -u ymdl",
+    )
+
+
+def check_tailnet(serve_status: str) -> Check:
+    if "127.0.0.1:8080" in serve_status:
+        return Check("tailnet", Level.OK, serve_status.split()[0])
+    return Check("tailnet", Level.FAIL, "the page is not published", "tailscale serve --bg 8080")
+
+
+def check_update(status_file: Path) -> Check:
+    if not status_file.exists():
+        return Check("yt-dlp update", Level.OK, "not run yet")
+    result = status_file.read_text(encoding="utf-8").strip()
+    if result.startswith("ok"):
+        return Check("yt-dlp update", Level.OK, result)
+    return Check("yt-dlp update", Level.WARN, result, "journalctl --user -u ymdl-update")
+
+
+def _output(*command: str) -> str:
+    try:
+        proc = subprocess.run(
+            command, capture_output=True, text=True, timeout=CMD_TIMEOUT, check=False
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return str(exc)
+    return proc.stdout.strip() or proc.stderr.strip()
 
 
 def worst_level(checks: list[Check]) -> Level:
