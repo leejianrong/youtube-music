@@ -1,99 +1,87 @@
 # ymdl phone access: plan
 
-Status: draft · Milestone: one app on the phone · 2026-12-28
+Status: agreed direction · Milestone: songs reach Musicolet by themselves · 2026-12-28
 
 ## Problem
 
-Songs are downloaded on a computer and copied to the phone by hand. Away from the computer there
-is no way to get a new song, or to play one that was never copied.
+Songs are downloaded on a computer and copied to the phone by hand, and there is no way to get a
+new song while away from that computer.
 
 ## Solution
 
-Open a music player on the phone and search. Songs already owned play at once. Songs not owned
-appear in the same results; tap one, wait a few seconds, and it plays. Every song played is kept,
-and the player can save it for offline listening.
+Open the ymdl page on the phone, search, tap add. The home box downloads the song, it syncs to the
+phone's Music folder, and it shows up in Musicolet.
 
 ## Users
 
-Jian only, on a Pixel 9. One library, no accounts beyond the player's own login.
+Jian only, on a Pixel 9 with Musicolet.
 
 ## Scope
 
-**In:** one Android player app for search and playback; download on tap; offline saving in that
-app; access away from home; services that survive a reboot; automatic download of pasted links.
+**In:** adding from the phone, away from home; automatic download; automatic sync to the phone;
+services that survive a reboot.
 
-**Out:** public internet access, other users, iOS, a custom Android app, playing before the
-download finishes, recommendations, syncing a YouTube account, backups.
+**Out:** streaming without downloading, one combined app, an Android app of our own (possible
+later), Navidrome, public access, other users, iOS, syncing a YouTube account, backups.
 
 ## Requirements
 
 | ID | Requirement | Status |
 |----|-------------|--------|
-| R0 | Search and play any YouTube Music song from one phone app | Core goal |
+| R0 | A song added from the phone appears in Musicolet with no cable or manual copy | Core goal |
 | R1 | Works on mobile data, away from home | Must-have |
-| R2 | Every played song is kept, as Opus, never re-encoded (ADR 0001) | Must-have |
-| R3 | Saved songs play with no signal | Must-have |
-| R4 | New song playing within 60 s of starting to search | Must-have |
+| R2 | Opus, never re-encoded (ADR 0001) | Must-have |
+| R3 | Synced songs play with no signal | Must-have |
+| R4 | In Musicolet within 2 minutes of tapping add | Must-have |
 | R5 | Runs unattended after a reboot, and says why when it cannot | Must-have |
-| R6 | Pasted links and playlists download without running `make sync` | Nice-to-have |
 
 ## Shape
 
 | Part | Mechanism | ADR |
 |------|-----------|-----|
-| S1 | Home box reached over the tailnet; `tailscale serve` in front of ymdl on loopback | 0006 |
-| S2 | ymdl answers `/rest/*`: forwards to Navidrome, adds external results to search, serves external ids | 0007 |
-| S3 | Fetch on demand: download and tag outside `music/`, move in complete, then serve | 0008 |
-| S4 | Navidrome indexes `music/` and owns playlists, stars and the login | 0007 |
+| S1 | ymdl on the home box, on loopback, published to the tailnet by `tailscale serve` | 0006 |
+| S2 | Background worker downloads pending rows | |
+| S3 | Download and tag in staging, move complete files into `music/` | 0008 |
+| S4 | Syncthing sends `music/` to `Music/ymdl` on the phone | 0009 |
 | S5 | User-level systemd units, scheduled yt-dlp update | 0006 |
-| S6 | One background worker for pending rows | |
 
 ```
-player ─HTTPS/tailnet─► ymdl /rest ─loopback─► Navidrome ─► music/
-                           └─ unknown id ─► yt-dlp ─► staging ─► music/
+phone: ymdl page ─tailnet─► ymdl ─► worker ─► staging ─► music/ ─Syncthing─► phone Music/ymdl ─► Musicolet
 ```
 
 ## Affordances
 
 | Affordance | Where | Wires to |
 |------------|-------|----------|
-| Search, tap, play, save offline | Player app | ymdl `/rest` |
-| Edit tags, paste links, see failures | Web table | existing `/api` |
-| Music server port | `ports.py` Protocol | Navidrome adapter, with a fake |
-| External id `yt-<video_id>` | `library.py` | `Track` row |
+| Search, add, paste links, see status and failures | Web page, phone width | existing `/api` |
 | Background worker | ymdl service | `Library.sync` |
+| Sync folder | Syncthing on box, Syncthing-Fork on phone | `music/` |
 
 ## Implementation decisions
 
-- Proxy logic lives behind `Library` or a sibling module; routes only translate (ADR 0004).
-- An external id keeps working after download, because players cache ids.
-- Requests carrying external ids are authorised by checking the same credentials against
-  Navidrome first. ymdl stores no password.
-- Empty-query searches pass straight through, since players use them to sync the library.
-- Search never fails because YouTube does: on error, return Navidrome's results alone.
-- An on-demand fetch retries less and waits less than a batch sync.
-- One fetch per video id at a time; a second request joins the first.
+- One worker, sequential, the same path as `ymdl sync`. The worker and the CLI must not download
+  the same row at once.
+- The API still only translates (ADR 0004); the worker's decisions live with `Library`.
 - No schema change expected.
+- An own Android app later would use the same `/api`. Nothing is built for it now.
 
 ## Testing approach
 
-Fakes for the music server, downloader and search keep the proxy in the fast layer. Real
-Navidrome and YouTube tests are opt-in. Behaviour on the phone is checked by hand per slice.
+Fakes keep the worker and staging in the fast layer. Phone behaviour is checked by hand per slice.
 
 ## Assumed defaults
 
 | ID | Assumed | Cost if wrong |
 |----|---------|---------------|
-| A16 | Tempus or Navic shows server search results and waits for a slow stream | High: V1 decides |
-| A17 | The player can save a proxied song offline | High: V2 |
-| A12 | 60 s is an acceptable limit | Low |
+| A16 | Android lets Syncthing-Fork sync in the background, including on mobile data | High: V1 |
+| A17 | Musicolet picks up new files without a manual rescan | Medium: V1 |
+| A18 | Removing a song on the box removes it from the phone; removing it on the phone keeps it on the box | Low |
+| A12 | 2 minutes is acceptable | Low |
 
 ## Open risks
 
-- **The player gives up before the download finishes.** Android players often time out after a
-  few seconds; I have not checked these two. V1 measures it. Fallback: stream while downloading.
-- **The player does not show injected results.** V1. Fallback: the other app, then the web table.
-- **Matching a fetched song to Navidrome's own id** (for stars and playlists) has no designed
-  mechanism yet. V2.
-- **A player preloads queued results** and downloads songs never played. V1 records it.
-- **YouTube changes break downloads.** V3 keeps yt-dlp current; saved songs still play.
+- **Android delays or stops background syncing.** V1 measures it. It may need battery
+  optimisation turned off for the sync app.
+- **Songs already copied by hand appear twice** once the synced folder arrives. Delete the old
+  copies once, by hand.
+- **YouTube changes break downloads.** V3 keeps yt-dlp current.

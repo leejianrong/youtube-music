@@ -1,7 +1,7 @@
 # ADR 0007 — One app: ymdl sits between the player and Navidrome
 
 Date: 2026-12-28
-Status: accepted
+Status: superseded by ADR 0009 (never built)
 
 ## Context
 
