@@ -7,9 +7,10 @@ bugs would be, so that is what the fast test layer covers.
 
 from __future__ import annotations
 
+import shutil
 import time
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -101,6 +102,9 @@ class Library:
         self.search_backend = search
         self.tagger = tagger
         self.music_dir = music_dir
+        # A sibling, so the final move is a rename on one filesystem, and outside
+        # ``music_dir``, which is synced to the phone as it changes (ADR 0008).
+        self.staging_dir = music_dir.parent / f".{music_dir.name}-staging"
         self.now = now
         self.retry = retry or RetryPolicy()
         # Injected so tests assert on the delays that *would* be waited rather than
@@ -341,7 +345,7 @@ class Library:
         while True:
             basename = track_basename(track.artist, track.title)
             try:
-                result = self.downloader.download(track.video_id, self.music_dir, basename)
+                result = self._fetch(track, basename)
             except DownloadError as exc:
                 self._record_failure(track, str(exc))
             except Exception as exc:
@@ -370,16 +374,28 @@ class Library:
                 on_progress(track, "retry")
             self.sleep(delay)
 
-    def _record_success(self, track: Track, result: DownloadResult) -> None:
+    def _fetch(self, track: Track, basename: str) -> DownloadResult:
+        """Download and tag out of sight, then move the finished file into the library."""
+        workdir = self.staging_dir / track.video_id
+        shutil.rmtree(workdir, ignore_errors=True)  # leftovers from a killed run
         try:
-            relative = result.filepath.relative_to(self.music_dir)
-        except ValueError:
-            # An adapter that wrote outside the music directory: keep the absolute path
-            # rather than losing track of the file.
-            relative = result.filepath
+            result = self.downloader.download(track.video_id, workdir, basename)
+            if self.tagger is not None:
+                self.tagger.write_tags(
+                    result.filepath,
+                    title=track.title,
+                    artist=track.artist,
+                    album=track.album,
+                )
+            target = unique_path(self.music_dir, basename, result.filepath.suffix)
+            result.filepath.replace(target)
+            return replace(result, filepath=target, filesize=target.stat().st_size)
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
 
+    def _record_success(self, track: Track, result: DownloadResult) -> None:
         track.status = Status.DONE
-        track.filepath = str(relative)
+        track.filepath = str(result.filepath.relative_to(self.music_dir))
         track.filesize = result.filesize
         track.codec = result.codec
         track.bitrate_kbps = result.bitrate_kbps
@@ -387,14 +403,6 @@ class Library:
         track.last_error = None
         self.session.add(track)
         self.session.commit()
-
-        if self.tagger is not None:
-            self.tagger.write_tags(
-                result.filepath,
-                title=track.title,
-                artist=track.artist,
-                album=track.album,
-            )
 
     def _record_failure(self, track: Track, error: str) -> None:
         track.attempts += 1

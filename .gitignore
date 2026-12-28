@@ -1,6 +1,7 @@
 # Runtime data — never commit the library or the music itself
 data/
 music/
+.music-staging/
 
 # Credentials. A YouTube cookies export is a live session credential.
 cookies.txt
