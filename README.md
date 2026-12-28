@@ -16,12 +16,12 @@ Both read the same SQLite library at `data/library.db`.
 
 ```sh
 make up         # installs, builds, and serves the table at http://127.0.0.1:8080
-make sync       # downloads everything the table says is missing
 ```
 
-`make up` is the only command you need to add songs. `make sync` is separate on purpose:
-downloading is slow and belongs in a terminal where you can watch it, not behind a
-browser tab you might close.
+Add a song in the page and the server downloads it by itself. Each finished song has a
+**Save** button, which saves the file on whatever device you are using, such as a phone on
+your tailnet ([ADR 0010](docs/adr/0010-save-from-the-web-page.md)). `make sync` does the
+same downloading from a terminal.
 
 Downloads land in `music/` as `Artist - Title.opus`, ready to copy to a phone.
 
@@ -53,7 +53,7 @@ well short of the tick turns red, because a small Opus file is the signature of 
 was re-encoded rather than copied — which sounds worse and is otherwise invisible.
 
 A row can also say **file gone**: the library thinks it downloaded that song but the file
-is not on disk. The next `make sync` fetches it again.
+is not on disk. The server fetches it again, as does `make sync`.
 
 ## Audio quality
 

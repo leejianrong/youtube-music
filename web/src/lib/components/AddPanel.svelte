@@ -324,8 +324,32 @@
 	}
 
 	@media (max-width: 700px) {
+		/* Title over artist on the left, one button on the right. */
 		.results li {
 			grid-template-columns: minmax(0, 1fr) auto;
+			gap: 0 12px;
+		}
+		.r-artist,
+		.r-title {
+			grid-column: 1;
+		}
+		.r-artist {
+			grid-row: 2;
+			font-weight: 400;
+			color: var(--dim);
+			font-size: 12px;
+		}
+		.r-title {
+			grid-row: 1;
+			font-weight: 600;
+		}
+		.results button,
+		.r-added {
+			grid-column: 2;
+			grid-row: 1 / span 2;
+		}
+		.results button {
+			padding: 8px 16px;
 		}
 		.r-album,
 		.r-len {

@@ -7,6 +7,7 @@ of waiting.
 
 from __future__ import annotations
 
+import fcntl
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ from tests.conftest import FakeClock, RecordingSleep, meta
 from tests.fakes import FakeDownloader, FakeTagger
 from ymdl.library import Library
 from ymdl.models import Status, Track
+from ymdl.ports import DownloadResult
 
 ID_A = "aaaaaaaaaaa"
 ID_B = "bbbbbbbbbbb"
@@ -506,7 +508,11 @@ def test_status_values_round_trip_through_sqlite(library: Library) -> None:
 
 
 def _staging_leftovers(music_dir: Path) -> list[Path]:
-    return [p for p in (music_dir.parent / ".music-staging").rglob("*") if p.is_file()]
+    return [
+        p
+        for p in (music_dir.parent / ".music-staging").rglob("*")
+        if p.is_file() and p.name != ".lock"
+    ]
 
 
 def test_a_file_is_tagged_before_it_enters_the_music_directory(
@@ -532,3 +538,42 @@ def test_a_failed_tag_write_leaves_nothing_in_the_music_directory(
     assert [t.video_id for t in report.failed] == [ID_A]
     assert list(music_dir.iterdir()) == []
     assert _staging_leftovers(music_dir) == []
+
+
+# ----------------------------------------------------------------- background use
+
+
+def test_a_background_pass_leaves_failed_rows_for_a_person(
+    library: Library, downloader: FakeDownloader
+) -> None:
+    """Otherwise a dead video would be retried every half minute, forever."""
+    downloader.fail_video_ids[ID_A] = -1
+    library.add_meta([meta(ID_A)])
+    library.sync()
+    attempts = len(downloader.download_calls)
+
+    library.sync(include_failed=False)
+
+    assert len(downloader.download_calls) == attempts
+
+
+def test_only_one_sync_can_run_at_a_time(library: Library, downloader: FakeDownloader) -> None:
+    """The web server's worker and ``ymdl sync`` must not fetch the same row together."""
+    real_download = downloader.download
+    held: list[bool] = []
+
+    def download(video_id: str, dest_dir: Path, basename: str) -> DownloadResult:
+        with (library.staging_dir / ".lock").open("w") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                held.append(False)
+            except BlockingIOError:
+                held.append(True)
+        return real_download(video_id, dest_dir, basename)
+
+    downloader.download = download  # type: ignore[method-assign]
+    library.add_meta([meta(ID_A)])
+
+    library.sync()
+
+    assert held == [True]

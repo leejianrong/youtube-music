@@ -4,7 +4,7 @@
 	import Meter from '$lib/components/Meter.svelte';
 	import StatusCell from '$lib/components/StatusCell.svelte';
 	import { duration, filesize, totalSize } from '$lib/format';
-	import { needsDownload, nextSort, visibleTracks, type Sort, type SortKey, type StatusFilter } from '$lib/table';
+	import { canSave, inFlight, needsDownload, nextSort, visibleTracks, type Sort, type SortKey, type StatusFilter } from '$lib/table';
 	import type { Track } from '$lib/types';
 
 	let tracks = $state<Track[]>([]);
@@ -52,6 +52,14 @@
 
 	$effect(() => {
 		load();
+	});
+
+	// The server downloads on its own, so look again while it has work to do.
+	const working = $derived(inFlight(tracks));
+	$effect(() => {
+		if (!working) return;
+		const timer = setInterval(load, 2000);
+		return () => clearInterval(timer);
 	});
 
 	function toggleAll() {
@@ -164,8 +172,8 @@
 		<p class="empty">Loading…</p>
 	{:else if tracks.length === 0}
 		<p class="empty">
-			Nothing here yet. Search for a song above, or paste a YouTube link, then run
-			<code>make sync</code> to download.
+			Nothing here yet. Search for a song above, or paste a YouTube link. It downloads
+			by itself.
 		</p>
 	{:else if rows.length === 0}
 		<p class="empty">No songs match this filter.</p>
@@ -191,6 +199,7 @@
 							</button>
 						</th>
 					{/each}
+					<th class="save"><span class="sr">Save</span></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -226,6 +235,11 @@
 						<td class="num mono">{duration(track.duration_s)}</td>
 						<td class="quality"><Meter kbps={track.bitrate_kbps} codec={track.codec} /></td>
 						<td class="num mono">{filesize(track.filesize)}</td>
+						<td class="save">
+							{#if canSave(track)}
+								<a href={api.fileUrl(track.video_id)} download aria-label="Save {track.title}">Save</a>
+							{/if}
+						</td>
 					</tr>
 				{/each}
 			</tbody>
@@ -504,14 +518,6 @@
 		line-height: 1.7;
 	}
 
-	.empty code {
-		font-family: var(--mono);
-		background: var(--panel-2);
-		padding: 1px 5px;
-		border-radius: 3px;
-		color: var(--ink);
-	}
-
 	.foot {
 		margin: 10px 2px 0;
 	}
@@ -524,12 +530,81 @@
 		font-size: 12px;
 	}
 
+	.save {
+		width: 1%;
+		white-space: nowrap;
+		text-align: right;
+	}
+
+	.save a {
+		display: inline-block;
+		padding: 6px 12px;
+		border: 1px solid var(--accent);
+		border-radius: 4px;
+		color: var(--accent);
+		text-decoration: none;
+		font-size: 12px;
+		font-weight: 600;
+	}
+
+	.sr {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+
 	@media (max-width: 820px) {
 		th:nth-child(5),
 		td:nth-child(5),
 		th:nth-child(8),
 		td:nth-child(8) {
 			display: none;
+		}
+	}
+
+	/* A phone: what the song is, how it is getting on, and the button. */
+	@media (max-width: 560px) {
+		header {
+			padding: 12px;
+			gap: 10px;
+		}
+
+		.counts {
+			gap: 10px;
+		}
+
+		.counts .dim {
+			display: none;
+		}
+
+		main {
+			padding: 12px 8px 60px;
+		}
+
+		.pick,
+		th:nth-child(5),
+		td:nth-child(5),
+		th:nth-child(6),
+		td:nth-child(6),
+		th:nth-child(7),
+		td:nth-child(7),
+		th:nth-child(8),
+		td:nth-child(8) {
+			display: none;
+		}
+
+		td {
+			padding: 0 6px;
+			height: 44px;
+		}
+
+		/* Give the room to the names. */
+		th:nth-child(2),
+		td:nth-child(2) {
+			width: 1%;
+			white-space: nowrap;
 		}
 	}
 </style>

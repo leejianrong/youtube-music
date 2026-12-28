@@ -30,6 +30,9 @@ DEFERRED (not this milestone).
 Jian plays music in Musicolet, which has no internet permission. F2 and F4 are reversed: keep
 Musicolet and sync files to it (ADR 0009). F1 and F3 stand. An own Android app is DEFERRED.
 
+Later the same milestone: Syncthing was rejected for asking all-files access. Songs are saved
+with a button on the web page (ADR 0010), which replaces A13 (sync pairing) and A16 to A18.
+
 ## Assumed
 
 | # | Question | Default |

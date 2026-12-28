@@ -68,6 +68,8 @@ export const api = {
 			body: JSON.stringify(result)
 		}),
 
+	fileUrl: (videoId: string) => `/api/tracks/${encodeURIComponent(videoId)}/file`,
+
 	update: (videoId: string, changes: TrackUpdate) =>
 		request<Track>(`/api/tracks/${encodeURIComponent(videoId)}`, {
 			method: 'PATCH',
