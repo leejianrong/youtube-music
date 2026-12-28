@@ -8,8 +8,15 @@ PY := uv run
 
 ## -- everyday ---------------------------------------------------------------
 
-serve: .venv                ## Run the web API on http://127.0.0.1:8080 (docs at /docs)
+up: .venv web/build         ## Start everything: the table on http://127.0.0.1:8080
 	$(PY) ymdl serve $(ARGS)
+
+serve: .venv                ## API only, without rebuilding the table
+	$(PY) ymdl serve $(ARGS)
+
+web-dev: .venv web/node_modules  ## Frontend work: vite on :5173 with hot reload
+	@echo "run 'make api-dev' in another terminal, then open http://localhost:5173"
+	cd web && npm run dev
 
 api-dev: .venv              ## Same, with auto-reload and the Vite origin allowed
 	$(PY) ymdl serve --dev --reload
@@ -33,7 +40,7 @@ doctor: .venv               ## Check ffmpeg, libopus, yt-dlp, disk and permissio
 
 ## -- quality gate -----------------------------------------------------------
 
-check: lint types test      ## The fast gate: what pre-push and CI both run
+check: lint types test web-check web-test  ## The fast gate: what pre-push and CI both run
 
 lint: .venv                 ## Lint and format check
 	$(PY) ruff check .
@@ -44,6 +51,12 @@ types: .venv                ## Type-check
 
 test: .venv                 ## The no-infra test layer (~1s)
 	$(PY) pytest -q
+
+web-check: web/node_modules ## Type-check the frontend
+	cd web && npm run check
+
+web-test: web/node_modules  ## Frontend unit tests (pure logic, no browser)
+	cd web && npm run test
 
 test-all: .venv             ## Everything, including tests that hit YouTube
 	YMDL_NETWORK_TESTS=1 $(PY) pytest -q -m ""
@@ -68,9 +81,13 @@ upgrade-ytdlp: .venv        ## Bump yt-dlp, the one dependency that goes stale f
 
 clean:                      ## Remove caches and build artefacts (keeps music/ and data/)
 	rm -rf .pytest_cache .ruff_cache .mypy_cache htmlcov .coverage dist *.egg-info
+	rm -rf web/build web/.svelte-kit
 	find . -name __pycache__ -type d -prune -exec rm -rf {} +
 
 ## -- internals --------------------------------------------------------------
+##
+## Real file targets, not .PHONY. `make up` a second time compares timestamps, finds
+## nothing changed, and goes straight to starting the server.
 
 .venv: pyproject.toml uv.lock
 	uv sync --frozen
@@ -82,14 +99,23 @@ uv.lock: pyproject.toml
 	@# this rule re-run on every single make invocation.
 	@touch uv.lock
 
+web/node_modules: web/package-lock.json
+	cd web && npm ci
+	@touch web/node_modules
+
+# Rebuilds when any source file is newer than the build. `shell find` runs at parse time,
+# which is fine here: a file added since make started is picked up on the next run.
+web/build: web/node_modules $(shell find web/src web/static -type f 2>/dev/null) web/vite.config.ts
+	cd web && npm run build
+	@touch web/build
+
 help:
 	@echo "ymdl — local YouTube -> Opus music library"
 	@echo
 	@grep -hE '^[a-z][a-z-]*:.*##' $(MAKEFILE_LIST) \
 		| awk -F':.*##' '{printf "  \033[36m%-14s\033[0m%s\n", $$1, $$2}'
 	@echo
-	@echo "  the Svelte table and its 'make up' target arrive in slice 3;"
-	@echo "  'make serve' runs the API alone in the meantime"
+	@echo "  make up is the one command: it installs, builds and serves."
 
-.PHONY: serve api-dev sync add find list doctor check lint types test test-all cov fmt \
-        hooks upgrade-ytdlp clean help
+.PHONY: up serve web-dev api-dev sync add find list doctor check lint types test \
+        web-check web-test test-all cov fmt hooks upgrade-ytdlp clean help

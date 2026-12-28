@@ -391,6 +391,31 @@ def test_building_the_app_touches_no_real_paths(tmp_path: Path) -> None:
     assert not (tmp_path / "music").exists()
 
 
+def test_api_routes_win_over_the_static_mount(client: TestClient, library: Library) -> None:
+    """The frontend is mounted at "/", which would shadow every API path if it were
+    registered first. Cheap to get wrong, invisible until the whole API 404s."""
+    library.add_meta([meta(ID_A)])
+
+    assert client.get("/api/tracks").status_code == 200
+    assert client.get("/healthz").status_code == 200
+
+
+def test_a_missing_frontend_build_explains_itself(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A checkout that has only run `uv sync` has no web/build, which is normal.
+
+    Returning a bare 404 there reads as a bug; the root route should say what to run.
+    """
+    import ymdl.api
+
+    monkeypatch.setattr(ymdl.api, "frontend_dir", lambda: Path("/nonexistent/web/build"))
+    app = create_app()
+
+    response = TestClient(app).get("/")
+
+    assert response.status_code == 503
+    assert "make up" in response.text
+
+
 def test_the_suite_is_pointed_away_from_the_real_library() -> None:
     """Proves the autouse isolation fixture is actually in force.
 

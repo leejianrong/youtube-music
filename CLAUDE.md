@@ -5,16 +5,17 @@ Android phone by hand. Python 3.13, uv, SQLite. No server, no deploy target, no 
 
 ## Build status — trust the code over this file
 
-Slices 1 (core + CLI) and 2 (HTTP API) are **done and verified**: 175 fast tests plus 7
-network tests, mypy strict clean, ruff clean. `make doctor` passes on this machine. The
-no-transcode guarantee has been checked against real YouTube, not just asserted, and the
-API has been exercised against a running server including real YouTube Music search.
+All three slices are **done and verified**. `make up` installs, builds and serves the
+table at http://127.0.0.1:8080. 177 Python fast tests plus 7 network tests, 36 frontend
+tests, mypy strict clean, svelte-check clean, ruff clean, `make doctor` green.
 
-Not built yet: the SvelteKit table. **`make up` does not exist yet** — use `make serve`
-for the API (docs at `/docs`) and the CLI for everything else.
+Verified by use, not only by assertion: the no-transcode guarantee against real YouTube,
+the API against a running server, and the table driven in a real browser through sorting,
+filtering, search, inline editing and selection.
 
-There is no sync-trigger endpoint. Downloading is `make sync`, deliberately: a long
-download needs progress streaming to be usable from a browser, and that is its own slice.
+There is no sync-trigger endpoint and no download button. Downloading is `make sync`,
+deliberately: a long download needs progress streaming to be usable from a browser, and
+that is its own slice.
 
 If this section disagrees with the code, the code is right — fix this section.
 
@@ -23,14 +24,15 @@ If this section disagrees with the code, the code is right — fix this section.
 | Command | What it does |
 |---|---|
 | `make` | List every target |
-| `make check` | **The gate.** lint + types + fast tests. Run before every push |
+| `make check` | **The gate.** ruff + mypy + pytest + svelte-check + vitest |
 | `make test` | Fast layer only (~1s, no network, no ffmpeg) |
 | `make test-all` | Adds the tests that hit YouTube — slow, opt-in, never in the gate |
 | `make doctor` | Environment check (ffmpeg, libopus, yt-dlp age, disk, permissions) |
 | `make add ARGS="<url>"` | Add songs |
 | `make sync` | Download everything pending |
-| `make serve` | Run the API on 127.0.0.1:8080, OpenAPI docs at `/docs` |
-| `make api-dev` | Same with auto-reload and the Vite origin allowed |
+| `make up` | **The one command.** Installs, builds the table, serves on :8080 |
+| `make serve` | API only, no frontend rebuild |
+| `make web-dev` | Vite on :5173 with hot reload (run `make api-dev` alongside) |
 | `make hooks` | Install the pre-push gate (do this once per clone) |
 
 ## Standing rules
@@ -66,6 +68,11 @@ must never reach into `app.state`.
 a context manager runs the app lifespan, which opened `data/library.db` in the working
 tree before that guard existed.
 
+**Frontend logic goes in `web/src/lib/*.ts`, not in components.** Sorting, filtering and
+formatting are pure functions precisely so they are tested without a browser or a mounted
+component (ADR 0005). Logic written inside a `.svelte` file is logic the gate cannot
+reach. `web/src/lib/types.ts` mirrors `schemas.py` by hand — change one, change the other.
+
 **Branch per slice, PR only.** `main` is protected: no direct pushes, linear history
 required. Work on a branch, push, open a PR, merge when CI is green.
 
@@ -90,6 +97,13 @@ tests/
   unit/           no network, no ffmpeg, no sleeping
   integration/    real YouTube; needs YMDL_NETWORK_TESTS=1
   fakes/          in-memory implementations of the three Protocols
+web/
+  src/lib/table.ts    sort/filter/search as PURE FUNCTIONS — the tested part
+  src/lib/format.ts   duration, filesize — pure
+  src/lib/api.ts      typed client; mirrors schemas.py
+  src/routes/+page.svelte   the table itself
+  src/lib/components/Meter.svelte  the bitrate meter (ADR 0001 made visible)
+  build/          npm run build output, served by FastAPI. gitignored
 ```
 
 ## Conventions

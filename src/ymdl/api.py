@@ -15,10 +15,13 @@ from __future__ import annotations
 import os
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import structlog
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 
 from ymdl import __version__
 from ymdl.adapters import MutagenTagger, YtDlpDownloader, YtMusicSearch
@@ -97,7 +100,42 @@ def create_app(settings: Settings | None = None, *, dev: bool = False) -> FastAP
         )
 
     _register_routes(app)
+    # Mounted last, at the root, so it can never shadow an API route.
+    _mount_frontend(app)
     return app
+
+
+def frontend_dir() -> Path:
+    """Where `npm run build` puts the SvelteKit output."""
+    return Path(__file__).resolve().parent.parent.parent / "web" / "build"
+
+
+def _mount_frontend(app: FastAPI) -> None:
+    """Serve the built table, if it has been built.
+
+    Absence is a normal state, not an error: a checkout that has only run `uv sync` has
+    no `web/build` yet, and the API is perfectly usable without it. So the root route
+    says what to run rather than returning a 404 that looks like a bug.
+    """
+    build = frontend_dir()
+    index = build / "index.html"
+
+    if not index.exists():
+
+        @app.get("/", include_in_schema=False)
+        def frontend_missing() -> HTMLResponse:
+            return HTMLResponse(
+                "<h1>ymdl</h1><p>The table has not been built yet. "
+                "Run <code>make up</code>, which builds it and starts the server.</p>"
+                '<p>The API is running: <a href="/docs">/docs</a></p>',
+                status_code=503,
+            )
+
+        return
+
+    # html=True serves index.html for a bare directory request, and SvelteKit's static
+    # adapter writes an index.html fallback so client-side routing resolves too.
+    app.mount("/", StaticFiles(directory=build, html=True), name="frontend")
 
 
 def _register_routes(app: FastAPI) -> None:
