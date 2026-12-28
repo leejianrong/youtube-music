@@ -1,7 +1,7 @@
 # ymdl — agent brief
 
 Local-only tool that builds a music library from YouTube as Opus files, for copying to an
-Android phone by hand. Python 3.13, uv, SQLite. No server, no deploy target, no accounts.
+Android phone by hand. Python 3.13, uv, SQLite. No accounts. It also runs as a service on this machine, reached over Tailscale.
 
 ## Build status — trust the code over this file
 
@@ -34,6 +34,13 @@ If this section disagrees with the code, the code is right — fix this section.
 | `make serve` | API only, no frontend rebuild |
 | `make web-dev` | Vite on :5173 with hot reload (run `make api-dev` alongside) |
 | `make hooks` | Install the pre-push gate (do this once per clone) |
+
+## The running service
+
+`make deploy` puts `origin/main` into service; ask Jian first. It runs from
+`~/.local/share/ymdl/app` with the library in `~/.local/share/ymdl/{music,data}`, on port
+8080, so run a development server elsewhere (`make serve ARGS="--port 8081"`). That library
+is real: never point tests or experiments at it. `make live-doctor` checks it.
 
 ## Standing rules
 

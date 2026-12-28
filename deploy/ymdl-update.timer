@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily yt-dlp update for ymdl
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target

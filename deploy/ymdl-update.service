@@ -1,0 +1,8 @@
+[Unit]
+Description=Update yt-dlp, keeping the old version if downloads stop working
+
+[Service]
+Type=oneshot
+Environment=YMDL_ROOT=%h/.local/share/ymdl
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/share/ymdl/app/deploy/update-ytdlp.sh

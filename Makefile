@@ -38,6 +38,16 @@ list: .venv                 ## Show the library
 doctor: .venv               ## Check ffmpeg, libopus, yt-dlp, disk and permissions
 	$(PY) ymdl doctor
 
+## -- the running service ----------------------------------------------------
+
+LIVE := $(HOME)/.local/share/ymdl
+
+deploy:                     ## Put origin/main into service on this machine
+	deploy/deploy.sh
+
+live-doctor:                ## Check the running service and its library
+	cd $(LIVE)/app && YMDL_ROOT=$(LIVE) uv run --no-sync ymdl doctor
+
 ## -- quality gate -----------------------------------------------------------
 
 check: lint types test web-check web-test  ## The fast gate: what pre-push and CI both run
@@ -117,5 +127,5 @@ help:
 	@echo
 	@echo "  make up is the one command: it installs, builds and serves."
 
-.PHONY: up serve web-dev api-dev sync add find list doctor check lint types test \
+.PHONY: deploy live-doctor up serve web-dev api-dev sync add find list doctor check lint types test \
         web-check web-test test-all cov fmt hooks upgrade-ytdlp clean help

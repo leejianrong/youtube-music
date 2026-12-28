@@ -4,7 +4,7 @@
 
 ## V2: Add and save from the phone
 
-**Delivers:** R0 to R4. Code is built; the phone check is what remains.
+**Delivers:** R0 to R4. Done (PR #7); checked on the phone.
 
 1. Background worker, Save button, phone layout.
 2. Jian, once: `sudo tailscale set --operator=$USER` and enable HTTPS certificates; then
@@ -12,7 +12,7 @@
 
 **Demo:** on mobile data, search, add, save; the song plays in Musicolet in flight mode.
 
-## V3: It stays up
+## V3: It stays up (built)
 
 **Delivers:** R5
 
@@ -30,3 +30,8 @@
 - A failed update leaves the running version working.
 #### Unit
 - Doctor reports each missing dependency with a fix.
+
+## Later
+
+- **Show which songs are already saved to the phone** (asked for by Jian, 2026-12-29).
+- A "save all new songs" button.
