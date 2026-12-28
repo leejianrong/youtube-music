@@ -350,7 +350,7 @@ def test_your_tags_are_written_after_the_download(
     assert len(tagger.writes) == 1
     write = tagger.writes[0]
     assert (write.title, write.artist, write.album) == ("Song", "Artist", "Album")
-    assert write.path == music_dir / "Artist - Song.opus"
+    assert write.path.name == "Artist - Song.opus"
 
 
 def test_retag_updates_the_row_and_the_file(library: Library, tagger: FakeTagger) -> None:
@@ -498,3 +498,37 @@ def test_status_values_round_trip_through_sqlite(library: Library) -> None:
     assert track.status == "pending"
     assert track.status == Status.PENDING
     assert isinstance(track, Track)
+
+
+# -------------------------------------------------------------------------- staging
+# The music directory is synced to a phone as it changes (ADR 0008), so only finished,
+# tagged files may ever appear in it.
+
+
+def _staging_leftovers(music_dir: Path) -> list[Path]:
+    return [p for p in (music_dir.parent / ".music-staging").rglob("*") if p.is_file()]
+
+
+def test_a_file_is_tagged_before_it_enters_the_music_directory(
+    library: Library, tagger: FakeTagger, music_dir: Path
+) -> None:
+    library.add_meta([meta(ID_A)])
+
+    library.sync()
+
+    assert music_dir not in tagger.writes[0].path.parents
+    assert [p.name for p in music_dir.iterdir()] == ["Test Artist - Test Track.opus"]
+    assert _staging_leftovers(music_dir) == []
+
+
+def test_a_failed_tag_write_leaves_nothing_in_the_music_directory(
+    library: Library, tagger: FakeTagger, music_dir: Path
+) -> None:
+    tagger.fail = True
+    library.add_meta([meta(ID_A)])
+
+    report = library.sync()
+
+    assert [t.video_id for t in report.failed] == [ID_A]
+    assert list(music_dir.iterdir()) == []
+    assert _staging_leftovers(music_dir) == []
