@@ -93,5 +93,7 @@ Navidrome and YouTube tests are opt-in. Behaviour on the phone is checked by han
 - **The player gives up before the download finishes.** Android players often time out after a
   few seconds; I have not checked these two. V1 measures it. Fallback: stream while downloading.
 - **The player does not show injected results.** V1. Fallback: the other app, then the web table.
+- **Matching a fetched song to Navidrome's own id** (for stars and playlists) has no designed
+  mechanism yet. V2.
 - **A player preloads queued results** and downloads songs never played. V1 records it.
 - **YouTube changes break downloads.** V3 keeps yt-dlp current; saved songs still play.

@@ -4,6 +4,7 @@
 
 **Delivers:** R0, R1 (partial: services started by hand)
 
+0. Update yt-dlp and run the network tests.
 1. Install the Navidrome binary user-level, pointed at `music/`.
 2. Add `/rest/*` pass-through, then inject external songs into `search3`, then `stream` for `yt-` ids.
 3. Jian, once: `sudo tailscale set --operator=$USER`, enable HTTPS certificates in the tailnet
@@ -29,7 +30,8 @@
 **Delivers:** R2, R3
 
 1. Staged download and move (ADR 0008); ask Navidrome to rescan.
-2. `getSong`, `getCoverArt`, `download`, star and add-to-playlist for `yt-` ids.
+2. `getSong`, `getCoverArt`, `download`, star and add-to-playlist for `yt-` ids. The last two
+   need the matching Navidrome id after a rescan; settle how to find it first.
 3. Hide external results already owned; join concurrent fetches; return a readable error.
 
 **Demo:** play a new song, save it offline, enable flight mode, play it.
@@ -51,7 +53,8 @@
 
 **Delivers:** R5, R1
 
-1. Systemd user units for ymdl and Navidrome (linger is already on).
+1. Systemd user units for ymdl and Navidrome (linger is already on). Run them from a separate
+   checkout with `music/` and `data/` outside it, so branch switches here cannot break the service.
 2. Scheduled yt-dlp update that keeps the old version if tests fail.
 3. `ymdl doctor` checks Navidrome, the serve config and disk. Update README and CLAUDE.md.
 
