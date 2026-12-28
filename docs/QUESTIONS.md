@@ -25,34 +25,29 @@ DEFERRED (not this milestone).
   external search and download-on-play to Navidrome. Per its README and wiki: YouTube Music
   provider at AAC 128 kbps, tested on iOS only. Not run here.
 
+## Later change (2026-12-28)
+
+Jian plays music in Musicolet, which has no internet permission. F2 and F4 are reversed: keep
+Musicolet and sync files to it (ADR 0009). F1 and F3 stand. An own Android app is DEFERRED.
+
 ## Assumed
 
-| # | Category | Question | Default and reasoning |
-|---|----------|----------|-----------------------|
-| A1 | Actors | Who uses it? | Jian only. One library, no accounts. |
-| A2 | Scope | What is out? | Public access, sharing, multiple users, iOS, recommendations, a custom native app. |
-| A3 | Data | Identity of a song? | Unchanged: video id, one `Track` table. |
-| A4 | Storage | Where do files live? | Existing `music/` and `data/library.db` on the server. The phone holds copies. |
-| A5 | Data | Playlists? | Paste a public or unlisted playlist link. Managing playlists happens in the player. No account sync. |
-| A6 | Offline | What is available with no signal? | Whatever the player is told to download; the whole library is practical (about 4 MB a song). |
-| A7 | Concurrency | Two downloads at once? | One background worker, sequential, same code path as `ymdl sync`. |
-| A8 | Interfaces | New surfaces? | Subsonic `/rest`, queue progress and a phone-sized table. CLI unchanged. |
-| A9 | Failure | Server or YouTube unavailable? | Downloaded songs still play. Failed rows show the error and can be retried. |
-| A10 | Dependencies | Tags and files? | Never transcode (ADR 0001). Navidrome reads `music/` and does not write to it. |
-| A11 | Runtime | How does it start? | User-level systemd services, no sudo. `tailscale serve` in front, apps stay on loopback (keeps ADR 0004). |
-| A12 | Success | How do we know it works? | On mobile data: search, add, and play a new song within 60 s; play a downloaded song in flight mode. |
-| A13 | Security | What is trusted? | The tailnet. Nothing exposed to the internet. Player password kept out of the repo. |
-| A14 | Migration | Schema change? | None expected. |
-| A15 | Upkeep | yt-dlp staleness? | A scheduled update and `ymdl doctor` check; it is 177 days old today. |
-| A16 | Client | Which player? | Tempus, then Navic. Unverified; V1 decides. |
-| A17 | Offline | Can a proxied song be saved in the player? | Yes. Unverified; V2. |
-
-## Coverage
-
-Actors A1 · Scope A2 · Data A3, A5 · Storage A4 · Concurrency A7 · Interfaces A8 ·
-Failure A9 · Dependencies A10, A16 · Runtime F1, A11 · Success A12 · Security A13 · Migration A14
-
-## Deferred
-
-- Instant playback before the download finishes.
-- Backup of `music/` and the database.
+| # | Question | Default |
+|---|----------|---------|
+| A1 | Who uses it? | Jian only. |
+| A2 | What is out? | See PLAN.md scope. |
+| A3 | Identity of a song? | Video id, one `Track` table. |
+| A4 | Where do files live? | `music/` and `data/` on the box; the phone holds synced copies. |
+| A5 | Playlists? | Paste a public or unlisted link; arrange them in Musicolet. |
+| A7 | Two downloads at once? | One sequential worker. |
+| A8 | Surfaces? | Existing web page and API, made phone-sized. CLI unchanged. |
+| A9 | Box or YouTube unavailable? | Synced songs still play; failures show on the page. |
+| A10 | Tags and files? | Never transcode (ADR 0001). |
+| A11 | How does it start? | User-level systemd, apps on loopback behind `tailscale serve`. |
+| A12 | How do we know it works? | New song in Musicolet within 2 minutes on mobile data. |
+| A13 | What is trusted? | The tailnet and the paired Syncthing devices. |
+| A14 | Schema change? | None expected. |
+| A15 | yt-dlp staleness? | Scheduled update. |
+| A16 | Background sync on Android? | Works, possibly with battery optimisation off. Unverified; V1. |
+| A17 | Does Musicolet see new files? | Yes. Unverified; V1. |
+| A18 | Deletions? | Box to phone only. |
