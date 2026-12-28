@@ -20,7 +20,7 @@ from pathlib import Path
 import structlog
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from ymdl import __version__
@@ -39,6 +39,7 @@ from ymdl.schemas import (
     TrackOut,
     TrackUpdate,
 )
+from ymdl.worker import SyncWorker
 
 log = structlog.get_logger(__name__)
 
@@ -66,7 +67,26 @@ def get_library(request: Request) -> Iterator[Library]:
         )
 
 
-def create_app(settings: Settings | None = None, *, dev: bool = False) -> FastAPI:
+def _background_sync(app: FastAPI) -> None:
+    state = app.state
+    with session_scope(state.engine) as session:
+        Library(
+            session,
+            downloader=state.downloader,
+            tagger=state.tagger,
+            music_dir=state.settings.music_dir,
+        ).sync(include_failed=False)
+
+
+def _wake_worker(request: Request) -> None:
+    worker: SyncWorker | None = getattr(request.app.state, "worker", None)
+    if worker is not None:
+        worker.wake()
+
+
+def create_app(
+    settings: Settings | None = None, *, dev: bool = False, background: bool = False
+) -> FastAPI:
     resolved = settings or Settings.from_env()
 
     @asynccontextmanager
@@ -81,7 +101,13 @@ def create_app(settings: Settings | None = None, *, dev: bool = False) -> FastAP
             music_dir=str(resolved.music_dir),
             db=str(resolved.db_path),
         )
+        app.state.worker = None
+        if background:
+            app.state.worker = SyncWorker(lambda: _background_sync(app))
+            app.state.worker.start()
         yield
+        if app.state.worker is not None:
+            app.state.worker.stop()
         app.state.engine.dispose()
 
     app = FastAPI(
@@ -185,7 +211,9 @@ def _register_routes(app: FastAPI) -> None:
         status_code=status.HTTP_201_CREATED,
         tags=["tracks"],
     )
-    def add_tracks(payload: AddRequest, library: Library = Depends(get_library)) -> AddResponse:
+    def add_tracks(
+        payload: AddRequest, request: Request, library: Library = Depends(get_library)
+    ) -> AddResponse:
         """Add songs from URLs, playlist URLs or pasted text.
 
         Partial success is the normal outcome — one dead video in a paste of forty should
@@ -197,6 +225,7 @@ def _register_routes(app: FastAPI) -> None:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "no URLs supplied")
 
         report = library.add_urls(urls)
+        _wake_worker(request)
         return AddResponse(
             added=[_out(library, track) for track in report.added],
             duplicates=report.duplicates,
@@ -209,7 +238,9 @@ def _register_routes(app: FastAPI) -> None:
         status_code=status.HTTP_201_CREATED,
         tags=["tracks"],
     )
-    def add_from_search(result: SearchResult, library: Library = Depends(get_library)) -> TrackOut:
+    def add_from_search(
+        result: SearchResult, request: Request, library: Library = Depends(get_library)
+    ) -> TrackOut:
         """Add a search result directly.
 
         Skips probing entirely: YouTube Music already returned properly separated artist,
@@ -217,6 +248,7 @@ def _register_routes(app: FastAPI) -> None:
         worse metadata. See ADR 0002.
         """
         library.add_meta([result.to_meta()])
+        _wake_worker(request)
         track = library.get(result.video_id)
         if track is None:  # pragma: no cover - add_meta either inserts or the row exists
             raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "row vanished after add")
@@ -249,13 +281,26 @@ def _register_routes(app: FastAPI) -> None:
         return _out(library, track)
 
     @app.post("/api/tracks/{video_id}/reset", response_model=TrackOut, tags=["tracks"])
-    def reset_track(video_id: str, library: Library = Depends(get_library)) -> TrackOut:
+    def reset_track(
+        video_id: str, request: Request, library: Library = Depends(get_library)
+    ) -> TrackOut:
         """Queue a song for re-download, clearing its failure history."""
         try:
             track = library.reset(video_id)
         except KeyError:
             raise _not_found(video_id) from None
+        _wake_worker(request)
         return _out(library, track)
+
+    @app.get("/api/tracks/{video_id}/file", response_class=FileResponse, tags=["tracks"])
+    def download_file(video_id: str, library: Library = Depends(get_library)) -> FileResponse:
+        """Hand the audio file to the browser, to save on whatever device it is on."""
+        try:
+            path = library.file_for(video_id)
+        except KeyError:
+            raise _not_found(video_id) from None
+        # A generic type, so no browser renames the file after guessing at its contents.
+        return FileResponse(path, media_type="application/octet-stream", filename=path.name)
 
     @app.delete("/api/tracks/{video_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["tracks"])
     def delete_track(
@@ -305,9 +350,9 @@ def serve(
         uvicorn.run("ymdl.api:app_factory", host=host, port=port, reload=True, factory=True)
         return
 
-    uvicorn.run(create_app(dev=dev), host=host, port=port)
+    uvicorn.run(create_app(dev=dev, background=True), host=host, port=port)
 
 
 def app_factory() -> FastAPI:
     """Entry point for uvicorn's reloader, which cannot be handed a live object."""
-    return create_app(dev=os.environ.get("YMDL_DEV") == "1")
+    return create_app(dev=os.environ.get("YMDL_DEV") == "1", background=True)

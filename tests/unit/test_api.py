@@ -428,3 +428,28 @@ def test_the_suite_is_pointed_away_from_the_real_library() -> None:
 
     assert "ymdl-root" in str(settings.db_path)
     assert "ymdl-root" in str(settings.music_dir)
+
+
+# --------------------------------------------------------------------------- saving
+
+
+def test_downloading_the_file_keeps_its_name(client: TestClient, library: Library) -> None:
+    library.add_meta([meta("aaaaaaaaaaa", title="Señor", artist="Artist")])
+    library.sync()
+
+    response = client.get("/api/tracks/aaaaaaaaaaa/file")
+
+    assert response.status_code == 200
+    assert response.content.startswith(b"OpusHead")
+    assert response.headers["content-disposition"] == (
+        "attachment; filename*=utf-8''Artist%20-%20Se%C3%B1or.opus"
+    )
+
+
+@pytest.mark.parametrize("video_id", ["aaaaaaaaaaa", "zzzzzzzzzzz"])
+def test_there_is_no_file_to_save_before_download(
+    client: TestClient, library: Library, video_id: str
+) -> None:
+    library.add_meta([meta("aaaaaaaaaaa")])
+
+    assert client.get(f"/api/tracks/{video_id}/file").status_code == 404

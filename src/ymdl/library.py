@@ -7,9 +7,11 @@ bugs would be, so that is what the fast test layer covers.
 
 from __future__ import annotations
 
+import fcntl
 import shutil
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -145,6 +147,13 @@ class Library:
 
     def pending(self) -> list[Track]:
         return [t for t in self.all_tracks() if self.needs_download(t)]
+
+    def file_for(self, video_id: str) -> Path:
+        """The audio file for a row. ``KeyError`` if there is no row or no file."""
+        track = self.get(video_id)
+        if track is None or track.filepath is None or self.file_missing(track):
+            raise KeyError(video_id)
+        return self.music_dir / track.filepath
 
     # ------------------------------------------------------------------ adding
 
@@ -307,6 +316,7 @@ class Library:
         limit: int | None = None,
         dry_run: bool = False,
         on_progress: ProgressHook | None = None,
+        include_failed: bool = True,
     ) -> SyncReport:
         """Download every row that needs it.
 
@@ -315,19 +325,29 @@ class Library:
         progress output readable.
         """
         report = SyncReport()
-        queue = self.pending()
-        if limit is not None:
-            queue = queue[:limit]
+        if dry_run:
+            report.skipped = len(self.pending()[:limit])
+            return report
 
         self.music_dir.mkdir(parents=True, exist_ok=True)
-
-        for track in queue:
-            if dry_run:
-                report.skipped += 1
-                continue
-            self._download_one(track, report, on_progress)
+        with self._only_sync():
+            # Read the queue only now: whoever held the lock may have emptied it.
+            self.session.expire_all()
+            queue = self.pending()
+            if not include_failed:
+                queue = [t for t in queue if t.status != Status.FAILED]
+            for track in queue[:limit]:
+                self._download_one(track, report, on_progress)
 
         return report
+
+    @contextmanager
+    def _only_sync(self) -> Iterator[None]:
+        """One sync at a time across processes: the web server's worker and the CLI."""
+        self.staging_dir.mkdir(parents=True, exist_ok=True)
+        with (self.staging_dir / ".lock").open("w") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            yield
 
     def _download_one(
         self,

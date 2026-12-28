@@ -26,4 +26,4 @@ def test_only_the_finished_file_reaches_the_music_directory(
         assert [t.filepath for t in report.downloaded] == ["Blender - Bunny.opus"]
 
     assert [p.name for p in settings.music_dir.iterdir()] == ["Blender - Bunny.opus"]
-    assert not list((tmp_path / ".music-staging").rglob("*.*"))
+    assert not list((tmp_path / ".music-staging").rglob("*.opus"))

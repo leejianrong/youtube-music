@@ -130,3 +130,13 @@ export function meterFraction(kbps: number): number {
 export function isSuspiciouslyLow(track: Track): boolean {
 	return track.bitrate_kbps !== null && track.bitrate_kbps < LOW_KBPS;
 }
+
+/** Whether there is a finished file the browser can save. */
+export function canSave(track: Track): boolean {
+	return track.status === 'done' && track.file_present;
+}
+
+/** Whether the server is still working on anything, so the page should keep looking. */
+export function inFlight(tracks: Track[]): boolean {
+	return tracks.some((t) => t.status === 'pending' || t.status === 'downloading');
+}

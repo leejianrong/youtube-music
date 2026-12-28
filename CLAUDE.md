@@ -13,9 +13,9 @@ Verified by use, not only by assertion: the no-transcode guarantee against real 
 the API against a running server, and the table driven in a real browser through sorting,
 filtering, search, inline editing and selection.
 
-There is no sync-trigger endpoint and no download button. Downloading is `make sync`,
-deliberately: a long download needs progress streaming to be usable from a browser, and
-that is its own slice.
+The server downloads added songs itself (`worker.py`), and each finished song has a Save
+button for the phone (ADR 0010). `make sync` still works. What is planned next is in
+`docs/SLICES.md`.
 
 If this section disagrees with the code, the code is right — fix this section.
 
@@ -88,6 +88,7 @@ src/ymdl/
   metadata.py     title/artist/album heuristics (pure functions)
   retry.py        backoff as arithmetic — computes delays, never sleeps
   doctor.py       environment checks
+  worker.py       runs a sync in the background while the server is up
   config.py       the composition root: Settings + open_library()
   cli.py          Typer commands
   api.py          FastAPI: a translation layer over Library, no logic of its own

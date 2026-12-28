@@ -1,7 +1,7 @@
 # ADR 0009 — Keep Musicolet and sync files to the phone
 
 Date: 2026-12-28
-Status: accepted. Supersedes ADR 0007.
+Status: superseded by ADR 0010. Superseded ADR 0007.
 
 ## Context
 

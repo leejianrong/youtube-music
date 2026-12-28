@@ -13,7 +13,7 @@ which Navidrome watches.
 Every fetched song is permanent: a normal `Track` row and file. Download and tag in a staging
 directory on the same filesystem, outside `music/`, then move the finished file in.
 
-Since ADR 0009 the watcher of `music/` is Syncthing rather than Navidrome; the rule is unchanged.
+Since ADR 0010 `music/` is served to the phone by ymdl itself; the rule is unchanged.
 
 ## Rejected
 

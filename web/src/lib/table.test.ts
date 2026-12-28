@@ -17,7 +17,7 @@ import {
 	nextSort,
 	visibleTracks,
 	type Sort
-} from './table';
+, canSave, inFlight } from './table';
 import type { Track } from './types';
 
 function track(overrides: Partial<Track> = {}): Track {
@@ -217,5 +217,20 @@ describe('the quality meter', () => {
 
 	it('does not flag a row that has no bitrate yet', () => {
 		expect(isSuspiciouslyLow(track({ bitrate_kbps: null }))).toBe(false);
+	});
+});
+
+describe('saving and waiting', () => {
+	const row = (status: string, file_present: boolean) => ({ status, file_present }) as Track;
+
+	it('offers Save only for a finished file that is still there', () => {
+		expect(canSave(row('done', true))).toBe(true);
+		expect(canSave(row('done', false))).toBe(false);
+		expect(canSave(row('downloading', false))).toBe(false);
+	});
+
+	it('keeps looking only while the server has work', () => {
+		expect(inFlight([row('done', true), row('pending', false)])).toBe(true);
+		expect(inFlight([row('done', true), row('failed', false)])).toBe(false);
 	});
 });
