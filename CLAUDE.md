@@ -14,7 +14,7 @@ the API against a running server, and the table driven in a real browser through
 filtering, search, inline editing and selection.
 
 The server downloads added songs itself (`worker.py`), and each finished song has a Save
-button for the phone (ADR 0010). `make sync` still works. What is planned next is in
+button for the phone (ADR 0010), which can write into a chosen folder (ADR 0011). `make sync` still works. What is planned next is in
 `docs/SLICES.md`.
 
 If this section disagrees with the code, the code is right — fix this section.

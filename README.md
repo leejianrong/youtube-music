@@ -23,6 +23,10 @@ Add a song in the page and the server downloads it by itself. Each finished song
 your tailnet ([ADR 0010](docs/adr/0010-save-from-the-web-page.md)). `make sync` does the
 same downloading from a terminal.
 
+In Chrome, **Choose folder** picks your music folder once. Save then writes into it, the page
+lists what it holds, and songs already there show as saved
+([ADR 0011](docs/adr/0011-save-into-a-chosen-folder.md)).
+
 Downloads land in `music/` as `Artist - Title.opus`, ready to copy to a phone.
 
 Three ways to add songs, all in the table:
