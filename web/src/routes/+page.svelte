@@ -2,7 +2,9 @@
 	import { api, ApiError } from '$lib/api';
 	import AddPanel from '$lib/components/AddPanel.svelte';
 	import Meter from '$lib/components/Meter.svelte';
+	import PhoneFolder from '$lib/components/PhoneFolder.svelte';
 	import StatusCell from '$lib/components/StatusCell.svelte';
+	import { listAudio, saveInto, savedIn, type FolderHandle } from '$lib/folder';
 	import { duration, filesize, totalSize } from '$lib/format';
 	import { canSave, inFlight, needsDownload, nextSort, visibleTracks, type Sort, type SortKey, type StatusFilter } from '$lib/table';
 	import type { Track } from '$lib/types';
@@ -18,6 +20,11 @@
 
 	let editing = $state<{ id: string; field: 'artist' | 'title' | 'album' } | null>(null);
 	let editValue = $state('');
+
+	let folder = $state.raw<FolderHandle | null>(null);
+	let folderFiles = $state.raw<string[]>([]);
+	let saving = $state<Set<string>>(new Set());
+	const isSaved = $derived(savedIn(folderFiles));
 
 	const rows = $derived(visibleTracks(tracks, { query, status: statusFilter, sort }));
 	const pendingCount = $derived(tracks.filter(needsDownload).length);
@@ -61,6 +68,21 @@
 		const timer = setInterval(load, 2000);
 		return () => clearInterval(timer);
 	});
+
+	async function save(track: Track) {
+		const target = folder;
+		if (!target || !track.filepath) return;
+		saving = new Set([...saving, track.video_id]);
+		try {
+			await saveInto(target, track.filepath, api.fileUrl(track.video_id));
+			folderFiles = await listAudio(target);
+			problem = '';
+		} catch (error) {
+			problem = `Could not save ${track.title}: ${error instanceof Error ? error.message : error}`;
+		} finally {
+			saving = new Set([...saving].filter((id) => id !== track.video_id));
+		}
+	}
 
 	function toggleAll() {
 		selected = allShownSelected ? new Set() : new Set(rows.map((t) => t.video_id));
@@ -135,6 +157,8 @@
 
 <main>
 	<AddPanel onchange={load} />
+
+	<PhoneFolder bind:folder bind:files={folderFiles} />
 
 	<div class="toolbar">
 		<input
@@ -236,7 +260,13 @@
 						<td class="quality"><Meter kbps={track.bitrate_kbps} codec={track.codec} /></td>
 						<td class="num mono">{filesize(track.filesize)}</td>
 						<td class="save">
-							{#if canSave(track)}
+							{#if isSaved(track.filepath)}
+								<span class="saved">✓ Saved</span>
+							{:else if canSave(track) && folder}
+								<button onclick={() => save(track)} disabled={saving.has(track.video_id)}>
+									{saving.has(track.video_id) ? 'Saving…' : 'Save'}
+								</button>
+							{:else if canSave(track)}
 								<a href={api.fileUrl(track.video_id)} download aria-label="Save {track.title}">Save</a>
 							{/if}
 						</td>
@@ -536,7 +566,15 @@
 		text-align: right;
 	}
 
+	.saved {
+		color: var(--dim);
+		font-size: 12px;
+	}
+
+	.save button,
 	.save a {
+		background: none;
+		cursor: pointer;
 		display: inline-block;
 		padding: 6px 12px;
 		border: 1px solid var(--accent);

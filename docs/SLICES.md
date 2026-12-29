@@ -31,7 +31,11 @@
 #### Unit
 - Doctor reports each missing dependency with a fix.
 
+## V4: Save into your music folder
+
+Built (ADR 0011). Demo, on the phone: choose the Music folder, see which songs are saved, save
+one, play it in Musicolet. Not yet tried on the phone.
+
 ## Later
 
-- **Show which songs are already saved to the phone** (asked for by Jian, 2026-12-29).
 - A "save all new songs" button.
